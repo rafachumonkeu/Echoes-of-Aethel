@@ -8,6 +8,9 @@ const os = require('os');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const ROOT = process.cwd();
+const PLAYER_TIMEOUT_MS = 12000;
+const MAX_PACKETS_PER_SYNC = 40;
+const MIN_SYNC_INTERVAL_MS = 35;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -22,28 +25,63 @@ const MIME = {
   '.md': 'text/markdown; charset=utf-8'
 };
 
-// In-memory LAN room state for players on the same server
-const rooms = new Map(); // roomId -> { roomId, hostId, hostName, cfg, started, players: Map(peerId -> { id, name, color, state, lastSeen, inbox: [] }) }
+const room = {
+  roomId: 'QUEST-MAIN',
+  hostId: null,
+  hostName: 'Quest Host',
+  cfg: { mode: 'quest' },
+  started: false,
+  players: new Map()
+};
 
-function getOrCreateDefaultRoom() {
-  if (rooms.size === 0) {
-    rooms.set('LAN-MAIN', {
-      roomId: 'LAN-MAIN',
-      hostId: null,
-      hostName: 'LAN Server',
-      cfg: { mode: 'pvp', pvpMap: 'colosseum', pvpCover: 'medium', pvpKillsToWin: 5, arena: 'overworld', boss: 'boss' },
-      started: false,
-      players: new Map()
-    });
-  }
-  return rooms.values().next().value;
+function sanitizeString(val, maxLen, fallback) {
+  if (typeof val !== 'string') return fallback;
+  const cleaned = val.replace(/[\x00-\x1f]/g, '').trim();
+  return cleaned ? cleaned.slice(0, maxLen) : fallback;
 }
 
-function pruneStalePlayers(room) {
+function sanitizeColor(val) {
+  if (typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val)) return val;
+  return '#42a5f5';
+}
+
+function sanitizeState(st) {
+  if (!st || typeof st !== 'object') return null;
+  const x = Number(st.x);
+  const y = Number(st.y);
+  const z = Number(st.z);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  if (Math.abs(x) > 12000 || Math.abs(z) > 12000 || y < -500 || y > 2000) return null;
+  const yaw = Number.isFinite(Number(st.yaw)) ? Number(st.yaw) : 0;
+  const hp = Math.max(0, Math.min(999999, Number.isFinite(Number(st.hp)) ? Number(st.hp) : 100));
+  const maxHp = Math.max(1, Math.min(999999, Number.isFinite(Number(st.maxHp)) ? Number(st.maxHp) : 100));
+  const questIndex = Math.max(0, Math.min(1000, parseInt(st.questIndex, 10) || 0));
+  return {
+    type: 'state',
+    id: sanitizeString(st.id, 24, ''),
+    name: sanitizeString(st.name, 20, 'Resonator'),
+    color: sanitizeColor(st.color),
+    x: Number(x.toFixed(2)),
+    y: Number(y.toFixed(2)),
+    z: Number(z.toFixed(2)),
+    yaw: Number(yaw.toFixed(3)),
+    hp,
+    maxHp,
+    swinging: !!st.swinging,
+    questIndex
+  };
+}
+
+function pruneStalePlayers() {
   const now = Date.now();
   for (const [pid, p] of room.players.entries()) {
-    if (now - p.lastSeen > 8000) {
+    if (now - p.lastSeen > PLAYER_TIMEOUT_MS) {
       room.players.delete(pid);
+      if (room.hostId === pid) {
+        const next = room.players.values().next().value || null;
+        room.hostId = next ? next.id : null;
+        room.hostName = next ? next.name : 'Quest Host';
+      }
       for (const [, other] of room.players.entries()) {
         other.inbox.push({ type: 'peer_left', id: pid, name: p.name });
       }
@@ -56,7 +94,10 @@ function readBody(req) {
     let raw = '';
     req.on('data', chunk => {
       raw += chunk;
-      if (raw.length > 1e6) reject(new Error('Body too large'));
+      if (raw.length > 262144) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+      }
     });
     req.on('end', () => {
       try { resolve(raw ? JSON.parse(raw) : {}); } catch (e) { resolve({}); }
@@ -80,7 +121,6 @@ const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = urlObj.pathname;
 
-  // CORS / LAN headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -90,42 +130,63 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // LAN multiplayer relay endpoints
   if (pathname.startsWith('/lan/')) {
-    const body = req.method === 'POST' ? await readBody(req) : {};
-    const room = getOrCreateDefaultRoom();
-    pruneStalePlayers(room);
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+      return;
+    }
+
+    let body = {};
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+      return;
+    }
+
+    pruneStalePlayers();
+    const pid = sanitizeString(body.from || body.id, 24, '');
+    if (!pid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Missing player id' }));
+      return;
+    }
+
+    const name = sanitizeString(body.name, 20, 'Resonator');
+    const color = sanitizeColor(body.color);
+    const now = Date.now();
 
     if (pathname === '/lan/join') {
-      const pid = body.id;
-      if (pid) {
-        const existed = room.players.has(pid);
-        const existing = room.players.get(pid) || { inbox: [] };
-        room.players.set(pid, {
-          id: pid,
-          name: body.name || existing.name || 'Player',
-          color: body.color || existing.color || '#42a5f5',
-          state: body.state || existing.state || null,
-          lastSeen: Date.now(),
-          inbox: existing.inbox
-        });
-        if (!room.hostId) {
-          room.hostId = pid;
-          room.hostName = body.name || 'Host';
-        }
-        if (!existed) {
-          for (const [oid, other] of room.players.entries()) {
-            if (oid !== pid) {
-              other.inbox.push({ type: 'hello', id: pid, name: body.name, color: body.color, cfg: room.cfg });
-            }
-          }
+      const existing = room.players.get(pid);
+      const reconnected = !!existing;
+      room.players.set(pid, {
+        id: pid,
+        name,
+        color,
+        state: sanitizeState(body.state) || existing?.state || null,
+        lastSeen: now,
+        lastSyncAt: existing?.lastSyncAt || 0,
+        inbox: existing?.inbox || []
+      });
+      if (!room.hostId || !room.players.has(room.hostId)) {
+        room.hostId = pid;
+        room.hostName = name;
+      }
+      for (const [oid, other] of room.players.entries()) {
+        if (oid !== pid) {
+          other.inbox.push({
+            type: reconnected ? 'peer_reconnected' : 'hello',
+            id: pid,
+            name,
+            color
+          });
         }
       }
-      const roster = [];
-      for (const [oid, p] of room.players.entries()) {
-        if (oid !== pid) {
-          roster.push({ id: p.id, name: p.name, color: p.color, state: p.state });
-        }
+      const peers = [];
+      for (const [, p] of room.players.entries()) {
+        if (p.id !== pid) peers.push({ id: p.id, name: p.name, color: p.color, state: p.state });
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
@@ -134,99 +195,95 @@ const server = http.createServer(async (req, res) => {
         hostId: room.hostId,
         hostName: room.hostName,
         started: room.started,
-        cfg: room.cfg,
-        peers: roster
+        peers
       }));
       return;
     }
 
     if (pathname === '/lan/config') {
-      if (body.cfg) {
-        room.cfg = Object.assign({}, room.cfg, body.cfg);
+      if (room.hostId && room.hostId !== pid && room.players.has(room.hostId)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Only host can change session state' }));
+        return;
       }
-      if (body.started !== undefined) {
-        room.started = !!body.started;
-      }
-      if (body.hostId) room.hostId = body.hostId;
-      if (body.hostName) room.hostName = body.hostName;
-      for (const [oid, other] of room.players.entries()) {
-        if (oid !== body.from) {
-          other.inbox.push({
-            type: body.started ? 'start_match' : 'hello',
-            id: body.from,
-            name: body.hostName || room.hostName,
-            cfg: room.cfg,
-            spawnIndex: 1
-          });
+      room.hostId = pid;
+      room.hostName = name;
+      if (typeof body.started === 'boolean') room.started = body.started;
+      for (const [, other] of room.players.entries()) {
+        if (other.id !== pid && room.started) {
+          other.inbox.push({ type: 'start_match', id: pid, name });
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, cfg: room.cfg, started: room.started }));
+      res.end(JSON.stringify({ ok: true, started: room.started }));
       return;
     }
 
     if (pathname === '/lan/sync') {
-      const pid = body.from;
+      const me = room.players.get(pid) || {
+        id: pid,
+        name,
+        color,
+        state: null,
+        lastSeen: now,
+        lastSyncAt: 0,
+        inbox: []
+      };
+      if (now - me.lastSyncAt < MIN_SYNC_INTERVAL_MS && !Array.isArray(body.packets)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, started: room.started, messages: [], peers: [] }));
+        return;
+      }
+      me.lastSyncAt = now;
+      me.lastSeen = now;
+      me.name = name;
+      me.color = color;
+      const validState = sanitizeState(body.state);
+      if (validState) {
+        validState.id = pid;
+        validState.name = name;
+        validState.color = color;
+        me.state = validState;
+      }
+      room.players.set(pid, me);
+
       const messages = [];
-      if (pid) {
-        const me = room.players.get(pid) || { inbox: [] };
-        me.lastSeen = Date.now();
-        if (body.name) me.name = body.name;
-        if (body.color) me.color = body.color;
-        if (body.state) me.state = body.state;
-        room.players.set(pid, me);
+      while (me.inbox.length > 0) messages.push(me.inbox.shift());
 
-        while (me.inbox.length > 0) {
-          messages.push(me.inbox.shift());
-        }
-
-        const outPackets = Array.isArray(body.packets) ? body.packets : [];
-        for (const pkt of outPackets) {
-          if (!pkt || !pkt.type) continue;
-          if (pkt.type === 'state' && pkt.id) {
-            me.state = pkt;
-          }
-          if (pkt.to) {
-            const target = room.players.get(pkt.to);
-            if (target) target.inbox.push(pkt);
-          } else {
-            for (const [oid, other] of room.players.entries()) {
-              if (oid !== pid) other.inbox.push(pkt);
-            }
+      const rawPackets = Array.isArray(body.packets) ? body.packets.slice(0, MAX_PACKETS_PER_SYNC) : [];
+      for (const pkt of rawPackets) {
+        if (!pkt || typeof pkt !== 'object') continue;
+        if (pkt.type === 'chat') {
+          const text = sanitizeString(pkt.text, 120, '');
+          if (!text) continue;
+          const cleanChat = { type: 'chat', from: pid, id: pid, name, color, text };
+          for (const [, other] of room.players.entries()) {
+            if (other.id !== pid) other.inbox.push(cleanChat);
           }
         }
       }
 
-      const peersState = [];
-      for (const [oid, p] of room.players.entries()) {
-        if (oid !== pid) {
-          peersState.push({
-            id: p.id,
-            name: p.name,
-            color: p.color,
-            state: p.state
-          });
-        }
+      const peers = [];
+      for (const [, p] of room.players.entries()) {
+        if (p.id !== pid) peers.push({ id: p.id, name: p.name, color: p.color, state: p.state });
       }
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        ok: true,
-        started: room.started,
-        cfg: room.cfg,
-        messages,
-        peers: peersState
-      }));
+      res.end(JSON.stringify({ ok: true, started: room.started, messages, peers }));
       return;
     }
 
     if (pathname === '/lan/leave') {
-      const pid = body.id;
-      if (pid && room.players.has(pid)) {
-        const p = room.players.get(pid);
+      const existing = room.players.get(pid);
+      if (existing) {
         room.players.delete(pid);
+        if (room.hostId === pid) {
+          const next = room.players.values().next().value || null;
+          room.hostId = next ? next.id : null;
+          room.hostName = next ? next.name : 'Quest Host';
+        }
         for (const [, other] of room.players.entries()) {
-          other.inbox.push({ type: 'peer_left', id: pid, name: p.name });
+          other.inbox.push({ type: 'peer_left', id: pid, name: existing.name });
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -235,7 +292,6 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Static file serving
   let relPath = decodeURIComponent(pathname);
   if (relPath === '/') relPath = '/index.html';
   const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
@@ -254,7 +310,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   const ips = getLanIps();
-  console.log(`Echoes of Aethel LAN Server running on:`);
+  console.log(`Echoes of Aethel LAN Quest Server running on:`);
   console.log(`  Local:   http://localhost:${PORT}`);
   ips.forEach(ip => console.log(`  Network: http://${ip}:${PORT}`));
 });

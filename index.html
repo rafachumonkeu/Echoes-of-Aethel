@@ -1401,6 +1401,7 @@ function buyArmor(id) {
     armorPieces[id].owned = true;
     updateInventoryHUD(); refreshStableServices();
     audio.chime();
+        if (window.rpgSystems) window.rpgSystems.grantXP(45, q.name);
     showMessage(`${armor.name} equipped. Incoming damage reduced by ${Math.round(armor.reduction * 100)}%.`);
     saveGame();
 }
@@ -11317,6 +11318,7 @@ function animate() {
     updateJourneyQuests(dt, time);
     updateRoamingEncounters(dt);
     updateDayNight(dt);
+    if (window.rpgSystems) window.rpgSystems.updateWeatherAndBosses(dt);
     tickBunnySeek(dt);
     saveClock += dt;
     if (saveClock >= 15) { saveClock = 0; saveGame(); }
@@ -12461,5 +12463,6 @@ requestAnimationFrame(animate);
 </script>
 <script src="./enhancements.js"></script>
 <script src="./lan_multiplayer.js"></script>
+<script src="src/rpg-systems.js"></script>
 </body>
 </html>
