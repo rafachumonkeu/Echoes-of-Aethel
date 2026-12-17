@@ -1,6 +1,6 @@
 # Echoes of Aethel — The Shattered Veil & Ashen Realm
 
-A 3D open-world browser RPG built with **Three.js** and vanilla JavaScript. Explore a 10 km seamless overworld plus multiple realms (Twilight Citadel, Shattered Nexus, Ashen Realm, Abyssal Depths, Shrines, and Part 2 & Part 3 expansion realms), complete over 280 chapters of quests, tame horses, adopt pets, build homesteads, enchant weapons and armor, and battle towering bosses — completely **ad-free** and ready for **GitHub Pages**.
+A 3D open-world browser RPG built with **Three.js** and vanilla JavaScript. Explore a 10 km seamless overworld plus multiple realms (Twilight Citadel, Shattered Nexus, Ashen Realm, Abyssal Depths, Shrines, and Part 2 & Part 3 expansion realms), complete over 280 chapters of quests, tame horses, adopt pets, build homesteads, enchant weapons and armor, and battle towering bosses — completely **ad-free** and just fun.
 
 ## Features
 
