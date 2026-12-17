@@ -134,24 +134,234 @@
     }
 
     // --------------------------------------------------------------------------
-    // 2. AAA PROCEDURAL BACKGROUND MUSIC & AUDIO SYNTHESIZER
+    // 2. 128-BAR SYMPHONIC MUSIC ENGINE & FORMANT CHARACTER VOICE SYNTHESIZER
     // --------------------------------------------------------------------------
-    class AdvancedMusicSynthesizer {
+    class SymphonicMusicEngine {
         constructor() {
             this.ctx = null;
             this.master = null;
+            this.musicBus = null;
             this.musicGain = null;
             this.sfxGain = null;
-            this.reverbNode = null;
-            this.currentTheme = 'peaceful';
-            this.targetTheme = 'peaceful';
-            this.isPlaying = false;
-            this.stepCount = 0;
-            this.beatInterval = null;
-            this.footstepTimer = 0;
-            this.activeOscillators = [];
+            this.voiceGain = null;
+            this.compressor = null;
+            this.reverbSend = null;
+            this.delaySend = null;
+            this.noiseBuffer = null;
             this.windGain = null;
             this.windFilter = null;
+
+            this.enabled = localStorage.getItem('aethel_music_enabled') !== 'false';
+            this.currentTheme = 'peaceful';
+            this.targetTheme = 'peaceful';
+            this.footstepTimer = 0;
+
+            // 128-bar high-precision lookahead scheduler (128 bars * 8 eighth-notes = 1024 steps)
+            this.totalBars = 128;
+            this.stepsPerBar = 8;
+            this.currentStep = 0;
+            this.nextNoteTime = 0;
+            this.schedulerTimer = null;
+
+            this.movementNames = [
+                'I · Dawn Over Whispering Steppes',
+                'II · The Wanderer’s Road',
+                'III · Hearth & Lanterns',
+                'IV · Ruins of the Veil',
+                'V · The Rising Wind',
+                'VI · Ascent to the Golden Isle',
+                'VII · Twilight Reflection',
+                'VIII · Starlight & Resolution'
+            ];
+
+            // 128-bar harmonic & melodic blueprint (8 movements x 16 bars)
+            // Scale degrees in natural minor / Dorian / relative major (0=D, 1=E, 2=F, 3=G, 4=A, 5=Bb/B, 6=C)
+            this.movements = [
+                // Movement I (Bars 1-16): Sparse, wistful felt piano & harp dawn
+                {
+                    chords: [
+                        [0,2,4,6], [0,2,4,6], [5,0,2,4], [5,0,2,4],
+                        [2,4,6,1], [2,4,6,1], [6,1,3,5], [4,6,1,3],
+                        [0,2,4,6], [3,5,0,2], [5,0,2,4], [2,4,6,1],
+                        [3,5,0,2], [0,2,4,6], [6,1,3,5], [4,6,1,3]
+                    ],
+                    melody: [
+                        [4,-1,-1,6, 4,-1,2,-1], [0,-1,-1,-1, 2,-1,4,-1],
+                        [5,-1,-1,4, 2,-1,0,-1], [4,-1,-1,-1, -1,-1,2,-1],
+                        [6,-1,-1,7, 6,-1,4,-1], [2,-1,-1,-1, 4,-1,6,-1],
+                        [5,-1,4,-1, 3,-1,2,-1], [4,-1,-1,-1, -1,-1,-1,-1],
+                        [7,-1,-1,6, 4,-1,2,-1], [3,-1,-1,4, 5,-1,4,-1],
+                        [2,-1,-1,0, 2,-1,4,-1], [6,-1,-1,-1, 4,-1,2,-1],
+                        [3,-1,4,-1, 5,-1,7,-1], [4,-1,-1,2, 0,-1,-1,-1],
+                        [6,-1,5,-1, 4,-1,2,-1], [4,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 0.45, flute: 0.65, horn: 0, bells: 0.35, perc: 0 }
+                },
+                // Movement II (Bars 17-32): Lyrical flute & warm strings over walking cello
+                {
+                    chords: [
+                        [0,2,4,7], [6,1,3,6], [5,0,2,5], [2,4,6,9],
+                        [3,5,0,4], [0,2,4,7], [5,0,2,5], [4,6,1,4],
+                        [0,2,4,7], [2,4,6,9], [6,1,3,6], [3,5,0,4],
+                        [5,0,2,5], [6,1,3,6], [0,2,4,7], [4,6,1,4]
+                    ],
+                    melody: [
+                        [7,-1,6,4, 7,-1,9,-1], [6,-1,4,3, 6,-1,-1,-1],
+                        [5,-1,4,2, 5,-1,7,-1], [4,-1,2,4, 6,-1,-1,-1],
+                        [7,-1,8,7, 5,-1,3,-1], [4,-1,6,4, 2,-1,0,-1],
+                        [2,-1,4,5, 4,-1,2,-1], [4,-1,-1,-1, 6,-1,7,-1],
+                        [9,-1,7,6, 7,-1,4,-1], [6,-1,7,9, 11,-1,-1,-1],
+                        [10,-1,9,6, 8,-1,6,-1], [7,-1,5,3, 5,-1,4,-1],
+                        [2,-1,4,5, 7,-1,5,-1], [6,-1,8,6, 4,-1,3,-1],
+                        [4,-1,6,7, 4,-1,2,-1], [4,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 0.78, flute: 0.92, horn: 0.25, bells: 0.25, perc: 0.35 }
+                },
+                // Movement III (Bars 33-48): Warm relative-major lift (Hearth & Lanterns)
+                {
+                    chords: [
+                        [2,4,6,9], [6,1,3,6], [0,2,4,7], [5,0,2,5],
+                        [2,4,6,9], [3,5,0,4], [6,1,3,6], [6,1,3,5],
+                        [2,4,6,9], [4,6,1,4], [5,0,2,5], [2,4,6,9],
+                        [3,5,0,4], [6,1,3,6], [2,4,6,9], [2,4,6,9]
+                    ],
+                    melody: [
+                        [9,-1,6,9, 11,-1,9,-1], [8,-1,6,4, 6,-1,-1,-1],
+                        [7,-1,4,7, 9,-1,7,-1], [5,-1,4,2, 4,-1,-1,-1],
+                        [6,-1,9,11, 13,-1,11,-1], [10,-1,9,7, 5,-1,7,-1],
+                        [6,-1,8,10, 8,-1,6,-1], [6,-1,-1,-1, 4,-1,6,-1],
+                        [9,-1,11,9, 6,-1,9,-1], [8,-1,6,4, 8,-1,-1,-1],
+                        [7,-1,5,4, 2,-1,5,-1], [6,-1,9,11, 9,-1,-1,-1],
+                        [7,-1,9,10, 7,-1,5,-1], [6,-1,4,6, 8,-1,6,-1],
+                        [9,-1,6,4, 6,-1,9,-1], [9,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 0.85, flute: 0.95, horn: 0.35, bells: 0.45, perc: 0.45 }
+                },
+                // Movement IV (Bars 49-64): Mysterious Dorian ruins, echoing bells & flute
+                {
+                    chords: [
+                        [0,2,4,7], [3,5,0,3], [0,2,4,7], [6,1,3,6],
+                        [5,0,2,5], [3,5,0,3], [4,6,1,4], [4,6,1,4],
+                        [0,2,4,7], [5,0,2,5], [3,5,0,3], [6,1,3,6],
+                        [0,2,4,7], [4,6,1,4], [5,0,2,5], [4,6,1,4]
+                    ],
+                    melody: [
+                        [7,-1,-1,-1, 6,-1,4,-1], [3,-1,-1,5, 3,-1,-1,-1],
+                        [4,-1,-1,-1, 7,-1,9,-1], [6,-1,-1,4, 3,-1,-1,-1],
+                        [5,-1,4,-1, 2,-1,0,-1], [3,-1,-1,5, 7,-1,-1,-1],
+                        [8,-1,-1,6, 4,-1,3,-1], [4,-1,-1,-1, -1,-1,-1,-1],
+                        [11,-1,-1,9, 7,-1,4,-1], [5,-1,-1,7, 5,-1,2,-1],
+                        [3,-1,5,-1, 7,-1,5,-1], [6,-1,-1,4, 6,-1,-1,-1],
+                        [7,-1,-1,9, 7,-1,4,-1], [4,-1,6,-1, 8,-1,6,-1],
+                        [5,-1,-1,4, 2,-1,4,-1], [4,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 0.65, flute: 0.72, horn: 0.15, bells: 0.82, perc: 0.15 }
+                },
+                // Movement V (Bars 65-80): Heroic build-up with French horns & rolling taiko
+                {
+                    chords: [
+                        [0,2,4,7], [5,0,2,5], [6,1,3,6], [0,2,4,7],
+                        [5,0,2,5], [2,4,6,9], [3,5,0,4], [4,6,1,4],
+                        [0,2,4,7], [6,1,3,6], [5,0,2,5], [2,4,6,9],
+                        [3,5,0,4], [5,0,2,5], [6,1,3,6], [4,6,1,4]
+                    ],
+                    melody: [
+                        [4,-1,4,6, 7,-1,9,-1], [7,-1,5,4, 5,-1,-1,-1],
+                        [6,-1,6,8, 10,-1,8,-1], [7,-1,-1,6, 4,-1,-1,-1],
+                        [5,-1,7,9, 7,-1,5,-1], [6,-1,9,11, 9,-1,6,-1],
+                        [7,-1,10,9, 7,-1,5,-1], [8,-1,-1,-1, 6,-1,4,-1],
+                        [7,-1,9,11, 11,-1,9,-1], [10,-1,8,6, 8,-1,-1,-1],
+                        [9,-1,7,5, 7,-1,9,-1], [11,-1,9,6, 9,-1,-1,-1],
+                        [10,-1,9,7, 5,-1,7,-1], [9,-1,7,5, 4,-1,5,-1],
+                        [6,-1,8,10, 11,-1,10,-1], [11,-1,-1,-1, 9,-1,8,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 0.92, flute: 0.85, horn: 0.85, bells: 0.3, perc: 0.75 }
+                },
+                // Movement VI (Bars 81-96): Soaring Orchestral Climax (Ascent to the Golden Isle)
+                {
+                    chords: [
+                        [2,4,6,9], [6,1,3,6], [0,2,4,7], [5,0,2,5],
+                        [2,4,6,9], [6,1,3,6], [3,5,0,4], [4,6,1,4],
+                        [5,0,2,5], [2,4,6,9], [6,1,3,6], [0,2,4,7],
+                        [3,5,0,4], [5,0,2,5], [6,1,3,6], [2,4,6,9]
+                    ],
+                    melody: [
+                        [13,-1,11,9, 13,-1,14,-1], [13,-1,10,8, 10,-1,-1,-1],
+                        [11,-1,9,7, 11,-1,13,-1], [12,-1,9,7, 9,-1,-1,-1],
+                        [13,-1,14,16, 14,-1,13,-1], [13,-1,11,10, 8,-1,10,-1],
+                        [10,-1,12,10, 9,-1,7,-1], [8,-1,-1,10, 11,-1,-1,-1],
+                        [12,-1,11,9, 12,-1,14,-1], [13,-1,11,9, 13,-1,-1,-1],
+                        [15,-1,13,10, 13,-1,11,-1], [11,-1,9,7, 11,-1,-1,-1],
+                        [10,-1,12,14, 12,-1,10,-1], [12,-1,11,9, 7,-1,9,-1],
+                        [10,-1,11,13, 13,-1,11,-1], [13,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 1.0, flute: 1.0, horn: 1.0, bells: 0.65, perc: 0.88 }
+                },
+                // Movement VII (Bars 97-112): Tender, emotional piano & cello Twilight Reflection
+                {
+                    chords: [
+                        [5,0,2,5], [2,4,6,9], [0,2,4,7], [6,1,3,6],
+                        [3,5,0,4], [5,0,2,5], [0,2,4,7], [4,6,1,4],
+                        [5,0,2,5], [6,1,3,6], [0,2,4,7], [3,5,0,4],
+                        [5,0,2,5], [4,6,1,4], [0,2,4,7], [0,2,4,7]
+                    ],
+                    melody: [
+                        [9,-1,-1,7, 5,-1,4,-1], [6,-1,-1,-1, 4,-1,2,-1],
+                        [4,-1,-1,6, 7,-1,4,-1], [3,-1,-1,-1, -1,-1,4,-1],
+                        [5,-1,-1,7, 5,-1,3,-1], [2,-1,-1,4, 5,-1,-1,-1],
+                        [7,-1,6,-1, 4,-1,2,-1], [4,-1,-1,-1, -1,-1,-1,-1],
+                        [9,-1,-1,11, 9,-1,7,-1], [8,-1,-1,6, 8,-1,-1,-1],
+                        [7,-1,-1,6, 4,-1,2,-1], [3,-1,-1,5, 3,-1,-1,-1],
+                        [2,-1,4,-1, 5,-1,4,-1], [4,-1,-1,3, 1,-1,-1,-1],
+                        [0,-1,-1,2, 4,-1,-1,-1], [4,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: false, strings: 0.72, flute: 0.45, horn: 0, bells: 0.55, perc: 0 }
+                },
+                // Movement VIII (Bars 113-128): Peaceful Starlight & Resolution back into Bar 1
+                {
+                    chords: [
+                        [0,2,4,7], [5,0,2,5], [2,4,6,9], [6,1,3,6],
+                        [0,2,4,7], [3,5,0,4], [5,0,2,5], [4,6,1,4],
+                        [0,2,4,7], [5,0,2,5], [2,4,6,9], [6,1,3,6],
+                        [3,5,0,4], [5,0,2,5], [0,2,4,7], [0,2,4,7]
+                    ],
+                    melody: [
+                        [7,-1,-1,6, 4,-1,2,-1], [5,-1,-1,4, 2,-1,-1,-1],
+                        [6,-1,-1,9, 6,-1,4,-1], [6,-1,-1,-1, 3,-1,-1,-1],
+                        [4,-1,-1,7, 9,-1,7,-1], [5,-1,-1,3, 5,-1,-1,-1],
+                        [4,-1,-1,2, 0,-1,2,-1], [4,-1,-1,-1, -1,-1,-1,-1],
+                        [11,-1,-1,9, 7,-1,4,-1], [5,-1,-1,4, 2,-1,-1,-1],
+                        [6,-1,-1,4, 2,-1,4,-1], [6,-1,-1,-1, -1,-1,-1,-1],
+                        [5,-1,-1,3, 2,-1,-1,-1], [2,-1,-1,0, -1,-1,-1,-1],
+                        [4,-1,-1,-1, 0,-1,-1,-1], [0,-1,-1,-1, -1,-1,-1,-1]
+                    ],
+                    instruments: { piano: true, harp: true, strings: 0.60, flute: 0.75, horn: 0.2, bells: 0.70, perc: 0 }
+                }
+            ];
+
+            // Scale tables (semitone offsets from root MIDI note) for each biome/state
+            this.themeModes = {
+                peaceful: { root: 50, bpm: 84,  scale: [0, 2, 3, 5, 7, 9, 10] }, // D Dorian (lush, adventurous)
+                town:     { root: 55, bpm: 94,  scale: [0, 2, 4, 5, 7, 9, 11] }, // G Major (warm, folk)
+                night:    { root: 48, bpm: 68,  scale: [0, 2, 3, 5, 7, 8, 10] }, // C Natural Minor (serene, starry)
+                combat:   { root: 50, bpm: 118, scale: [0, 2, 3, 5, 7, 8, 10] }, // D Minor (driving)
+                boss:     { root: 45, bpm: 130, scale: [0, 1, 3, 5, 7, 8, 10] }, // A Phrygian (epic, menacing)
+                ashen:    { root: 47, bpm: 100, scale: [0, 1, 4, 5, 7, 8, 10] }, // B Phrygian Dominant (volcanic)
+                astral:   { root: 53, bpm: 78,  scale: [0, 2, 4, 6, 7, 9, 11] }  // F Lydian (ethereal, floating)
+            };
+        }
+
+        midiToFreq(midi) {
+            return 440 * Math.pow(2, (midi - 69) / 12);
+        }
+
+        degreeToFreq(degree, octaveOffset = 0) {
+            const cfg = this.themeModes[this.currentTheme] || this.themeModes.peaceful;
+            const scale = cfg.scale;
+            const len = scale.length;
+            const norm = ((degree % len) + len) % len;
+            const oct = Math.floor(degree / len) + octaveOffset;
+            return this.midiToFreq(cfg.root + scale[norm] + oct * 12);
         }
 
         init(audioSys) {
@@ -159,188 +369,489 @@
             this.ctx = audioSys.ctx;
             this.master = audioSys.master;
 
-            // Reverb Impulse Generator
-            this.createReverb();
+            // Mastering Compressor so lush orchestration stays warm & never clips
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.value = -16;
+            this.compressor.knee.value = 18;
+            this.compressor.ratio.value = 3.5;
+            this.compressor.attack.value = 0.015;
+            this.compressor.release.value = 0.22;
+            this.compressor.connect(this.master);
 
-            // Channels
+            // Music bus
             this.musicGain = this.ctx.createGain();
-            this.musicGain.gain.value = 0.22;
-            this.musicGain.connect(this.master);
-            if (this.reverbNode) this.musicGain.connect(this.reverbNode);
+            this.musicGain.gain.value = 0.26;
+            this.musicGain.connect(this.compressor);
 
+            // SFX / Footstep bus
             this.sfxGain = this.ctx.createGain();
-            this.sfxGain.gain.value = 0.35;
-            this.sfxGain.connect(this.master);
+            this.sfxGain.gain.value = 0.38;
+            this.sfxGain.connect(this.compressor);
 
+            // Character Formant Voice bus
+            this.voiceGain = this.ctx.createGain();
+            this.voiceGain.gain.value = 0.55;
+            this.voiceGain.connect(this.compressor);
+
+            this.createNoiseBuffer();
+            this.createStereoReverb();
+            this.createStereoDelay();
             this.createWindAmbience();
-            this.startMusicLoop();
+            this.startMusicScheduler();
         }
 
-        createReverb() {
-            try {
-                const sampleRate = this.ctx.sampleRate;
-                const length = sampleRate * 2.2; // 2.2 second decay
-                const impulse = this.ctx.createBuffer(2, length, sampleRate);
-                const left = impulse.getChannelData(0);
-                const right = impulse.getChannelData(1);
-                for (let i = 0; i < length; i++) {
-                    const decay = Math.exp(-i / (sampleRate * 0.7));
-                    left[i] = (Math.random() * 2 - 1) * decay;
-                    right[i] = (Math.random() * 2 - 1) * decay;
-                }
-                this.reverbNode = this.ctx.createConvolver();
-                this.reverbNode.buffer = impulse;
-                const wetGain = this.ctx.createGain();
-                wetGain.gain.value = 0.16;
-                this.reverbNode.connect(wetGain);
-                wetGain.connect(this.master);
-            } catch (e) {
-                console.warn('Reverb init fallback:', e);
+        createNoiseBuffer() {
+            const sr = this.ctx.sampleRate;
+            const len = sr * 2;
+            const buf = this.ctx.createBuffer(1, len, sr);
+            const data = buf.getChannelData(0);
+            let b0 = 0, b1 = 0, b2 = 0;
+            for (let i = 0; i < len; i++) {
+                const white = Math.random() * 2 - 1;
+                b0 = 0.997 * b0 + white * 0.029;
+                b1 = 0.985 * b1 + white * 0.032;
+                b2 = 0.950 * b2 + white * 0.048;
+                data[i] = (b0 + b1 + b2 + white * 0.18) * 0.6;
             }
+            this.noiseBuffer = buf;
+        }
+
+        createStereoReverb() {
+            try {
+                const sr = this.ctx.sampleRate;
+                const length = Math.floor(sr * 3.0);
+                const impulse = this.ctx.createBuffer(2, length, sr);
+                for (let ch = 0; ch < 2; ch++) {
+                    const data = impulse.getChannelData(ch);
+                    let lp = 0;
+                    for (let i = 0; i < length; i++) {
+                        const env = Math.pow(1 - i / length, 2.6);
+                        const noise = (Math.random() * 2 - 1) * env;
+                        lp = lp * 0.65 + noise * 0.35; // warm cathedral damping
+                        data[i] = lp;
+                    }
+                }
+                const convolver = this.ctx.createConvolver();
+                convolver.buffer = impulse;
+                const wet = this.ctx.createGain();
+                wet.gain.value = 0.34;
+                this.reverbSend = this.ctx.createGain();
+                this.reverbSend.gain.value = 1.0;
+                this.reverbSend.connect(convolver);
+                convolver.connect(wet);
+                wet.connect(this.musicGain);
+            } catch (e) {
+                console.warn('Stereo reverb fallback:', e);
+            }
+        }
+
+        createStereoDelay() {
+            try {
+                const delayL = this.ctx.createDelay(1.0);
+                const delayR = this.ctx.createDelay(1.0);
+                delayL.delayTime.value = 0.34;
+                delayR.delayTime.value = 0.51;
+                const fbL = this.ctx.createGain(); fbL.gain.value = 0.28;
+                const fbR = this.ctx.createGain(); fbR.gain.value = 0.24;
+                const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+                const wet = this.ctx.createGain(); wet.gain.value = 0.22;
+
+                this.delaySend = this.ctx.createGain();
+                this.delaySend.gain.value = 1.0;
+                this.delaySend.connect(lp);
+                lp.connect(delayL);
+                delayL.connect(fbL); fbL.connect(delayR);
+                delayR.connect(fbR); fbR.connect(delayL);
+
+                if (typeof this.ctx.createStereoPanner === 'function') {
+                    const panL = this.ctx.createStereoPanner(); panL.pan.value = -0.55;
+                    const panR = this.ctx.createStereoPanner(); panR.pan.value = 0.55;
+                    delayL.connect(panL); panL.connect(wet);
+                    delayR.connect(panR); panR.connect(wet);
+                } else {
+                    delayL.connect(wet); delayR.connect(wet);
+                }
+                wet.connect(this.musicGain);
+            } catch (e) {}
         }
 
         createWindAmbience() {
             try {
-                const bufferSize = this.ctx.sampleRate * 2;
-                const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-                const output = noiseBuffer.getChannelData(0);
-                for (let i = 0; i < bufferSize; i++) {
-                    output[i] = Math.random() * 2 - 1;
-                }
-                const whiteNoise = this.ctx.createBufferSource();
-                whiteNoise.buffer = noiseBuffer;
-                whiteNoise.loop = true;
-
+                if (!this.noiseBuffer) return;
+                const src = this.ctx.createBufferSource();
+                src.buffer = this.noiseBuffer;
+                src.loop = true;
                 this.windFilter = this.ctx.createBiquadFilter();
                 this.windFilter.type = 'bandpass';
-                this.windFilter.frequency.value = 350;
-                this.windFilter.Q.value = 2.0;
-
+                this.windFilter.frequency.value = 380;
+                this.windFilter.Q.value = 2.2;
                 this.windGain = this.ctx.createGain();
-                this.windGain.gain.value = 0.0;
-
-                whiteNoise.connect(this.windFilter);
+                this.windGain.gain.value = 0;
+                src.connect(this.windFilter);
                 this.windFilter.connect(this.windGain);
-                this.windGain.connect(this.master);
-                whiteNoise.start();
+                this.windGain.connect(this.compressor);
+                src.start();
             } catch (e) {}
         }
 
-        playNote(freq, type, duration, gainAmount = 0.15, detune = 0, delay = 0) {
-            if (!this.ctx) return;
-            const now = this.ctx.currentTime + delay;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(freq, now);
-            if (detune) osc.detune.setValueAtTime(detune, now);
-
-            gain.gain.setValueAtTime(0.0001, now);
-            gain.gain.linearRampToValueAtTime(gainAmount, now + 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-            osc.connect(gain);
-            gain.connect(this.musicGain);
-
-            osc.start(now);
-            osc.stop(now + duration + 0.05);
-        }
-
-        playDrum(type = 'kick', delay = 0) {
-            if (!this.ctx) return;
-            const now = this.ctx.currentTime + delay;
-
-            if (type === 'kick') {
-                const osc = this.ctx.createOscillator();
-                const gain = this.ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(140, now);
-                osc.frequency.exponentialRampToValueAtTime(32, now + 0.22);
-
-                gain.gain.setValueAtTime(0.38, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-
-                osc.connect(gain);
-                gain.connect(this.musicGain);
-                osc.start(now);
-                osc.stop(now + 0.26);
-            } else if (type === 'snare') {
-                const osc = this.ctx.createOscillator();
-                const gain = this.ctx.createGain();
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(180, now);
-                osc.frequency.exponentialRampToValueAtTime(60, now + 0.14);
-
-                gain.gain.setValueAtTime(0.18, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-
-                osc.connect(gain);
-                gain.connect(this.musicGain);
-                osc.start(now);
-                osc.stop(now + 0.16);
+        routeVoice(node, panVal = 0, revAmt = 0.45, delayAmt = 0) {
+            let out = node;
+            if (typeof this.ctx.createStereoPanner === 'function' && panVal !== 0) {
+                const pan = this.ctx.createStereoPanner();
+                pan.pan.value = Math.max(-1, Math.min(1, panVal));
+                node.connect(pan);
+                out = pan;
+            }
+            out.connect(this.musicGain);
+            if (this.reverbSend && revAmt > 0) {
+                const rg = this.ctx.createGain();
+                rg.gain.value = revAmt;
+                out.connect(rg);
+                rg.connect(this.reverbSend);
+            }
+            if (this.delaySend && delayAmt > 0) {
+                const dg = this.ctx.createGain();
+                dg.gain.value = delayAmt;
+                out.connect(dg);
+                dg.connect(this.delaySend);
             }
         }
 
-        playTalkBlip(charId = 'default') {
-            if (!this.ctx) return;
-            const now = this.ctx.currentTime;
+        // --- INSTRUMENT 1: CONCERT FELT PIANO ---
+        playPiano(freq, time, dur = 1.6, vel = 0.14, pan = 0) {
+            const o1 = this.ctx.createOscillator();
+            const o2 = this.ctx.createOscillator();
+            const o3 = this.ctx.createOscillator();
+            o1.type = 'triangle'; o1.frequency.setValueAtTime(freq, time);
+            o2.type = 'sine'; o2.frequency.setValueAtTime(freq * 2, time);
+            o3.type = 'sine'; o3.frequency.setValueAtTime(freq * 3, time);
+
+            const g1 = this.ctx.createGain(); g1.gain.value = 0.72;
+            const g2 = this.ctx.createGain(); g2.gain.value = 0.22;
+            const g3 = this.ctx.createGain(); g3.gain.value = 0.06;
+
+            const filt = this.ctx.createBiquadFilter();
+            filt.type = 'lowpass';
+            filt.frequency.setValueAtTime(Math.min(5200, freq * 7.5), time);
+            filt.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.8), time + dur);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + 0.012);
+            env.gain.exponentialRampToValueAtTime(vel * 0.42, time + 0.22);
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+            o1.connect(g1); g1.connect(filt);
+            o2.connect(g2); g2.connect(filt);
+            o3.connect(g3); g3.connect(filt);
+            filt.connect(env);
+            this.routeVoice(env, pan, 0.55, 0.12);
+
+            o1.start(time); o2.start(time); o3.start(time);
+            o1.stop(time + dur + 0.05); o2.stop(time + dur + 0.05); o3.stop(time + dur + 0.05);
+        }
+
+        // --- INSTRUMENT 2: CELTIC HARP / PLUCKED LUTE ---
+        playHarp(freq, time, dur = 1.4, vel = 0.10, pan = 0.25) {
             const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            const filter = this.ctx.createBiquadFilter();
+            const osc2 = this.ctx.createOscillator();
+            osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, time);
+            osc2.type = 'sawtooth'; osc2.frequency.setValueAtTime(freq * 2, time);
 
-            const pitchMap = {
-                'timmy': 650 + Math.random() * 80,
-                'hazel': 750 + Math.random() * 100,
-                'blacksmith': 180 + Math.random() * 40,
-                'ignis': 220 + Math.random() * 50,
-                'cedric': 340 + Math.random() * 40,
-                'eira': 480 + Math.random() * 50,
-                'default': 400 + Math.random() * 60
+            const g2 = this.ctx.createGain(); g2.gain.value = 0.18;
+            const filt = this.ctx.createBiquadFilter();
+            filt.type = 'lowpass';
+            filt.frequency.setValueAtTime(Math.min(6000, freq * 8), time);
+            filt.frequency.exponentialRampToValueAtTime(Math.max(500, freq * 1.5), time + dur * 0.8);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + 0.006);
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+            osc.connect(filt); osc2.connect(g2); g2.connect(filt);
+            filt.connect(env);
+            this.routeVoice(env, pan, 0.65, 0.35);
+
+            osc.start(time); osc2.start(time);
+            osc.stop(time + dur + 0.04); osc2.stop(time + dur + 0.04);
+        }
+
+        // --- INSTRUMENT 3: LUSH ORCHESTRAL STRINGS (3-VOICE DETUNED CHORUS) ---
+        playStringsChord(freqs, time, dur = 2.8, vel = 0.065) {
+            const filt = this.ctx.createBiquadFilter();
+            filt.type = 'lowpass';
+            filt.Q.value = 0.7;
+            filt.frequency.setValueAtTime(520, time);
+            filt.frequency.linearRampToValueAtTime(1450, time + dur * 0.45);
+            filt.frequency.linearRampToValueAtTime(700, time + dur);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + Math.min(0.85, dur * 0.35));
+            env.gain.setValueAtTime(vel * 0.9, time + dur * 0.72);
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.35);
+
+            filt.connect(env);
+            this.routeVoice(env, 0, 0.85, 0);
+
+            const detunes = [-7, 0, 7];
+            for (let fIdx = 0; fIdx < freqs.length; fIdx++) {
+                const f = freqs[fIdx];
+                for (let d = 0; d < detunes.length; d++) {
+                    const osc = this.ctx.createOscillator();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(f, time);
+                    osc.detune.setValueAtTime(detunes[d], time);
+                    const g = this.ctx.createGain();
+                    g.gain.value = 1 / (freqs.length * 3);
+                    osc.connect(g); g.connect(filt);
+                    osc.start(time);
+                    osc.stop(time + dur + 0.4);
+                }
+            }
+        }
+
+        // --- INSTRUMENT 4: EXPRESSIVE SOLO FLUTE / OCARINA ---
+        playFlute(freq, time, dur = 0.9, vel = 0.11, pan = -0.18) {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq * 0.992, time);
+            osc.frequency.exponentialRampToValueAtTime(freq, time + 0.055);
+
+            // Delayed natural vibrato
+            const vib = this.ctx.createOscillator();
+            const vibGain = this.ctx.createGain();
+            vib.frequency.setValueAtTime(5.1, time);
+            vibGain.gain.setValueAtTime(0, time);
+            vibGain.gain.linearRampToValueAtTime(freq * 0.011, time + Math.min(0.45, dur * 0.6));
+            vib.connect(vibGain);
+            vibGain.connect(osc.frequency);
+
+            // Subtle breathy air layer
+            let breathSrc = null;
+            if (this.noiseBuffer) {
+                breathSrc = this.ctx.createBufferSource();
+                breathSrc.buffer = this.noiseBuffer;
+                const bp = this.ctx.createBiquadFilter();
+                bp.type = 'bandpass'; bp.frequency.setValueAtTime(freq * 2.2, time); bp.Q.value = 5.0;
+                const bg = this.ctx.createGain();
+                bg.gain.setValueAtTime(0.0001, time);
+                bg.gain.linearRampToValueAtTime(vel * 0.16, time + 0.04);
+                bg.gain.exponentialRampToValueAtTime(0.0001, time + dur * 0.5);
+                breathSrc.connect(bp); bp.connect(bg);
+                this.routeVoice(bg, pan, 0.5, 0.2);
+                breathSrc.start(time); breathSrc.stop(time + dur + 0.05);
+            }
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + 0.075);
+            env.gain.setValueAtTime(vel * 0.88, time + Math.max(0.08, dur * 0.72));
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.08);
+
+            osc.connect(env);
+            this.routeVoice(env, pan, 0.72, 0.32);
+
+            osc.start(time); vib.start(time);
+            osc.stop(time + dur + 0.12); vib.stop(time + dur + 0.12);
+        }
+
+        // --- INSTRUMENT 5: WARM FRENCH HORN / BRASS ---
+        playHorn(freq, time, dur = 1.6, vel = 0.12, pan = 0.22) {
+            const osc = this.ctx.createOscillator();
+            const osc2 = this.ctx.createOscillator();
+            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq, time);
+            osc2.type = 'sawtooth'; osc2.frequency.setValueAtTime(freq, time); osc2.detune.setValueAtTime(5, time);
+
+            const filt = this.ctx.createBiquadFilter();
+            filt.type = 'lowpass'; filt.Q.value = 1.4;
+            filt.frequency.setValueAtTime(280, time);
+            filt.frequency.exponentialRampToValueAtTime(Math.min(2200, freq * 5.2), time + 0.18);
+            filt.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 2.2), time + dur);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + 0.14);
+            env.gain.setValueAtTime(vel * 0.85, time + dur * 0.72);
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.15);
+
+            osc.connect(filt); osc2.connect(filt); filt.connect(env);
+            this.routeVoice(env, pan, 0.78, 0.1);
+
+            osc.start(time); osc2.start(time);
+            osc.stop(time + dur + 0.2); osc2.stop(time + dur + 0.2);
+        }
+
+        // --- INSTRUMENT 6: DEEP CELLO / SUB BASS ---
+        playBass(freq, time, dur = 1.8, vel = 0.18) {
+            const o1 = this.ctx.createOscillator();
+            const o2 = this.ctx.createOscillator();
+            o1.type = 'sine'; o1.frequency.setValueAtTime(freq, time);
+            o2.type = 'triangle'; o2.frequency.setValueAtTime(freq * 2, time);
+            const g2 = this.ctx.createGain(); g2.gain.value = 0.22;
+
+            const filt = this.ctx.createBiquadFilter();
+            filt.type = 'lowpass'; filt.frequency.setValueAtTime(340, time);
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + 0.06);
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+            o1.connect(filt); o2.connect(g2); g2.connect(filt); filt.connect(env);
+            this.routeVoice(env, 0, 0.2, 0);
+
+            o1.start(time); o2.start(time);
+            o1.stop(time + dur + 0.05); o2.stop(time + dur + 0.05);
+        }
+
+        // --- INSTRUMENT 7: CELESTA / CRYSTAL BELLS ---
+        playBell(freq, time, dur = 2.0, vel = 0.075, pan = -0.3) {
+            const o1 = this.ctx.createOscillator();
+            const o2 = this.ctx.createOscillator();
+            o1.type = 'sine'; o1.frequency.setValueAtTime(freq, time);
+            o2.type = 'sine'; o2.frequency.setValueAtTime(freq * 2.756, time); // bell overtone
+            const g2 = this.ctx.createGain(); g2.gain.value = 0.25;
+
+            const env = this.ctx.createGain();
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(vel, time + 0.008);
+            env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+            o1.connect(env); o2.connect(g2); g2.connect(env);
+            this.routeVoice(env, pan, 0.85, 0.45);
+
+            o1.start(time); o2.start(time);
+            o1.stop(time + dur + 0.05); o2.stop(time + dur + 0.05);
+        }
+
+        // --- INSTRUMENT 8: CINEMATIC PERCUSSION (TAIKO, BRUSHED SNARE, SHAKER) ---
+        playPerc(type, time, vel = 0.24) {
+            if (type === 'taiko') {
+                const osc = this.ctx.createOscillator();
+                const env = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(125, time);
+                osc.frequency.exponentialRampToValueAtTime(38, time + 0.28);
+                env.gain.setValueAtTime(vel, time);
+                env.gain.exponentialRampToValueAtTime(0.0001, time + 0.34);
+                osc.connect(env);
+                this.routeVoice(env, 0, 0.35, 0);
+                osc.start(time); osc.stop(time + 0.36);
+            } else if (type === 'snare' && this.noiseBuffer) {
+                const src = this.ctx.createBufferSource();
+                src.buffer = this.noiseBuffer;
+                const bp = this.ctx.createBiquadFilter();
+                bp.type = 'bandpass'; bp.frequency.setValueAtTime(1600, time); bp.Q.value = 1.2;
+                const env = this.ctx.createGain();
+                env.gain.setValueAtTime(vel * 0.5, time);
+                env.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
+                src.connect(bp); bp.connect(env);
+                this.routeVoice(env, 0.1, 0.3, 0);
+                src.start(time); src.stop(time + 0.16);
+            } else if (type === 'shaker' && this.noiseBuffer) {
+                const src = this.ctx.createBufferSource();
+                src.buffer = this.noiseBuffer;
+                const hp = this.ctx.createBiquadFilter();
+                hp.type = 'highpass'; hp.frequency.setValueAtTime(5200, time);
+                const env = this.ctx.createGain();
+                env.gain.setValueAtTime(vel * 0.22, time);
+                env.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
+                src.connect(hp); hp.connect(env);
+                this.routeVoice(env, -0.22, 0.15, 0);
+                src.start(time); src.stop(time + 0.07);
+            }
+        }
+
+        // --- FORMANT CHARACTER VOICE SYNTH (NON-AI, EXPRESSIVE RPG VOICES) ---
+        playCharacterVoiceSyllable(npcId = 'default', ch = 'a', idx = 0) {
+            if (!this.ctx || !this.voiceGain) return;
+            const profile = (typeof window.getNpcVoiceProfile === 'function')
+                ? window.getNpcVoiceProfile(npcId)
+                : { gender: 'male', pitch: 1.0, style: 'warm' };
+
+            const now = this.ctx.currentTime;
+            // Base fundamental frequency per character gender + unique pitch
+            const baseF0 = profile.gender === 'young' ? 290
+                : profile.gender === 'female' ? 235
+                : 138;
+            // Natural speech inflection contour across syllables
+            const contour = Math.sin(idx * 0.55) * 0.06 + (Math.random() - 0.5) * 0.05;
+            const f0 = Math.max(75, Math.min(480, baseF0 * (profile.pitch || 1.0) * (1 + contour)));
+
+            // Map letter to vowel formant frequencies [F1, F2]
+            const c = (ch || 'a').toLowerCase();
+            const formants = {
+                a: [720, 1220], e: [520, 1850], i: [310, 2250],
+                o: [460, 880],  u: [330, 740]
             };
-            const baseFreq = pitchMap[charId] || pitchMap['default'];
+            const vowelKey = 'aeiou'.includes(c) ? c : 'aeiou'[c.charCodeAt(0) % 5];
+            const [f1, f2] = formants[vowelKey];
+            const formantShift = profile.gender === 'young' ? 1.22 : profile.gender === 'female' ? 1.12 : 0.94;
 
-            osc.type = (charId === 'blacksmith' || charId === 'ignis') ? 'triangle' : 'sine';
-            osc.frequency.setValueAtTime(baseFreq, now);
-            osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.15, now + 0.04);
+            const glottal = this.ctx.createOscillator();
+            glottal.type = (profile.style === 'gruff' || profile.style === 'elder') ? 'sawtooth' : 'triangle';
+            glottal.frequency.setValueAtTime(f0, now);
+            glottal.frequency.exponentialRampToValueAtTime(f0 * (1.03 - (idx % 3) * 0.02), now + 0.065);
 
-            filter.type = 'lowpass';
-            filter.frequency.setValueAtTime(1600, now);
+            const filt1 = this.ctx.createBiquadFilter();
+            filt1.type = 'bandpass'; filt1.frequency.setValueAtTime(f1 * formantShift, now); filt1.Q.value = 4.5;
+            const filt2 = this.ctx.createBiquadFilter();
+            filt2.type = 'bandpass'; filt2.frequency.setValueAtTime(f2 * formantShift, now); filt2.Q.value = 5.5;
 
-            gain.gain.setValueAtTime(0.001, now);
-            gain.gain.linearRampToValueAtTime(0.07, now + 0.01);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+            const env = this.ctx.createGain();
+            const dur = profile.style === 'elder' || profile.style === 'mystic' ? 0.088 : 0.068;
+            const vol = (typeof window.voiceVolume === 'number' ? window.voiceVolume : 0.88) * 0.22;
+            env.gain.setValueAtTime(0.0001, now);
+            env.gain.linearRampToValueAtTime(vol, now + 0.012);
+            env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-            osc.connect(filter);
-            filter.connect(gain);
-            gain.connect(this.sfxGain);
+            glottal.connect(filt1); glottal.connect(filt2);
+            filt1.connect(env); filt2.connect(env);
+            env.connect(this.voiceGain);
 
-            osc.start(now);
-            osc.stop(now + 0.06);
+            glottal.start(now);
+            glottal.stop(now + dur + 0.02);
+        }
+
+        // Kept for backwards compatibility if anything calls playTalkBlip
+        playTalkBlip(charId = 'default') {
+            this.playCharacterVoiceSyllable(charId, 'a', Math.floor(Math.random() * 10));
         }
 
         playFootstep() {
-            if (!this.ctx) return;
+            if (!this.ctx || !this.sfxGain) return;
             const now = this.ctx.currentTime;
             const osc = this.ctx.createOscillator();
             const gain = this.ctx.createGain();
             const filter = this.ctx.createBiquadFilter();
-
             osc.type = 'sine';
-            osc.frequency.setValueAtTime(90 + Math.random() * 30, now);
-            osc.frequency.exponentialRampToValueAtTime(40, now + 0.07);
-
-            filter.type = 'lowpass';
-            filter.frequency.setValueAtTime(320, now);
-
+            osc.frequency.setValueAtTime(88 + Math.random() * 26, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.07);
+            filter.type = 'lowpass'; filter.frequency.setValueAtTime(300, now);
             gain.gain.setValueAtTime(0.04, now);
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.connect(filter); filter.connect(gain); gain.connect(this.sfxGain);
+            osc.start(now); osc.stop(now + 0.09);
+        }
 
-            osc.connect(filter);
-            filter.connect(gain);
-            gain.connect(this.sfxGain);
+        getNowPlayingInfo() {
+            const bar = Math.floor(this.currentStep / this.stepsPerBar) % this.totalBars;
+            const movIdx = Math.floor(bar / 16);
+            return {
+                bar: bar + 1,
+                totalBars: this.totalBars,
+                movementIndex: movIdx,
+                movementName: this.movementNames[movIdx] || this.movementNames[0],
+                theme: this.currentTheme
+            };
+        }
 
-            osc.start(now);
-            osc.stop(now + 0.09);
+        skipToNextMovement() {
+            const bar = Math.floor(this.currentStep / this.stepsPerBar) % this.totalBars;
+            const nextMov = (Math.floor(bar / 16) + 1) % 8;
+            this.currentStep = nextMov * 16 * this.stepsPerBar;
         }
 
         updateThemeState() {
@@ -350,11 +861,9 @@
             const activeDim = window.getActiveDimension ? window.getActiveDimension() : 'overworld';
             const isNight = (window.nightBlend || 0) > 0.45;
 
-            // Check if boss is active
             const bossBar = document.getElementById('boss-bar-container');
             const bossActive = bossBar && bossBar.style.display === 'flex';
 
-            // Check if nearby enemies are in aggro
             let combatAggro = false;
             if (window.enemies && window.enemies.length) {
                 for (let i = 0; i < window.enemies.length; i++) {
@@ -366,29 +875,21 @@
                 }
             }
 
-            if (bossActive) {
-                this.targetTheme = 'boss';
-            } else if (combatAggro) {
-                this.targetTheme = 'combat';
-            } else if (activeDim === 'ashen') {
-                this.targetTheme = 'ashen';
-            } else if (activeDim === 'nexus' || activeDim === 'twilight') {
-                this.targetTheme = 'astral';
-            } else if (distToTown < 75) {
-                this.targetTheme = 'town';
-            } else if (isNight) {
-                this.targetTheme = 'night';
-            } else {
-                this.targetTheme = 'peaceful';
-            }
+            if (bossActive) this.targetTheme = 'boss';
+            else if (combatAggro) this.targetTheme = 'combat';
+            else if (activeDim === 'ashen') this.targetTheme = 'ashen';
+            else if (activeDim === 'nexus' || activeDim === 'twilight' || activeDim.startsWith('part3_')) this.targetTheme = 'astral';
+            else if (distToTown < 80) this.targetTheme = 'town';
+            else if (isNight) this.targetTheme = 'night';
+            else this.targetTheme = 'peaceful';
 
             this.currentTheme = this.targetTheme;
 
             // Update wind audio for paragliding
-            if (this.windGain && this.windFilter) {
+            if (this.windGain && this.windFilter && this.ctx) {
                 if (window.player.gliding) {
-                    this.windGain.gain.setTargetAtTime(0.12, this.ctx.currentTime, 0.2);
-                    this.windFilter.frequency.setTargetAtTime(600 + Math.abs(window.player.vy || 0) * 80, this.ctx.currentTime, 0.2);
+                    this.windGain.gain.setTargetAtTime(0.11, this.ctx.currentTime, 0.2);
+                    this.windFilter.frequency.setTargetAtTime(580 + Math.abs(window.player.vy || 0) * 75, this.ctx.currentTime, 0.2);
                 } else {
                     this.windGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.4);
                 }
@@ -396,7 +897,7 @@
 
             // Update footsteps
             if (window.player.onGround && (Math.abs(window.player.vx) > 0.5 || Math.abs(window.player.vz) > 0.5)) {
-                this.footstepTimer += 0.016;
+                this.footstepTimer += 0.05;
                 const rate = window.keys && window.keys.shift ? 0.24 : 0.38;
                 if (this.footstepTimer > rate) {
                     this.footstepTimer = 0;
@@ -405,81 +906,128 @@
             }
         }
 
-        startMusicLoop() {
-            if (this.beatInterval) clearInterval(this.beatInterval);
+        scheduleStep(stepIndex, time, stepDur) {
+            if (!this.enabled) return;
+            const totalSteps = this.totalBars * this.stepsPerBar;
+            const s = stepIndex % totalSteps;
+            const bar = Math.floor(s / this.stepsPerBar);
+            const sub = s % this.stepsPerBar; // 0..7 eighth-notes per bar
+            const movIdx = Math.floor(bar / 16);
+            const barInMov = bar % 16;
 
-            // Scales
-            const scalePeaceful = [220, 261.63, 293.66, 329.63, 392, 440, 523.25]; // D Dorian / A Minor
-            const scaleTown = [261.63, 293.66, 329.63, 349.23, 392, 440, 523.25]; // C Major rustic
-            const scaleCombat = [146.83, 174.61, 196, 220, 261.63, 293.66]; // D Minor driving
-            const scaleBoss = [110, 130.81, 146.83, 164.81, 196, 220]; // Epic dark
-            const scaleNight = [196, 220, 261.63, 293.66, 392, 440, 587.33];
+            const mov = this.movements[movIdx];
+            const chord = mov.chords[barInMov];
+            const melRow = mov.melody[barInMov];
+            const inst = mov.instruments;
+            const theme = this.currentTheme;
+            const isIntense = theme === 'combat' || theme === 'boss';
+            const isQuiet = theme === 'night' || theme === 'astral';
 
-            this.beatInterval = setInterval(() => {
-                if (!this.ctx || !window.gameStarted) return;
-                this.updateThemeState();
-                this.stepCount++;
+            // 1. Deep Cello / Sub Bass on beat 1 (and beat 3 for momentum)
+            if (sub === 0) {
+                this.playBass(this.degreeToFreq(chord[0], -1), time, stepDur * 7.2, isIntense ? 0.22 : 0.16);
+            } else if (sub === 4 && (isIntense || movIdx === 4 || movIdx === 5)) {
+                this.playBass(this.degreeToFreq(chord[2] || chord[0], -1), time, stepDur * 3.6, 0.15);
+            }
 
-                const step = this.stepCount % 16;
-                const theme = this.currentTheme;
+            // 2. Lush Orchestral Strings Swell on bar downbeat
+            const strLevel = isQuiet ? Math.max(0.55, inst.strings) : isIntense ? 0.9 : inst.strings;
+            if (sub === 0 && strLevel > 0) {
+                const freqs = chord.map((deg, idx) => this.degreeToFreq(deg, idx >= 2 ? 1 : 0));
+                this.playStringsChord(freqs, time, stepDur * 7.8, 0.058 * strLevel);
+            }
 
-                if (theme === 'peaceful') {
-                    // Soft harp / celesta arpeggios
-                    if (step % 2 === 0) {
-                        const note = scalePeaceful[Math.floor(Math.random() * scalePeaceful.length)];
-                        this.playNote(note, 'sine', 1.4, 0.08);
-                    }
-                    if (step === 0) {
-                        this.playNote(110, 'triangle', 3.0, 0.12); // Warm bass root
-                    } else if (step === 8) {
-                        this.playNote(146.83, 'triangle', 3.0, 0.10);
-                    }
-                } else if (theme === 'town') {
-                    // Cheerful folk pluck
-                    if (step % 2 === 0) {
-                        const melody = [261.63, 329.63, 392, 523.25, 440, 392, 349.23, 329.63][step / 2];
-                        this.playNote(melody, 'triangle', 0.6, 0.10);
-                    }
-                    if (step === 0 || step === 8) {
-                        this.playNote(130.81, 'sine', 1.2, 0.14); // Bouncy bass
-                    }
-                } else if (theme === 'combat') {
-                    // Driving rhythm + punchy bass
-                    if (step % 4 === 0) this.playDrum('kick');
-                    if (step % 4 === 2) this.playDrum('snare');
-                    if (step % 2 === 0) {
-                        const bassNote = [73.42, 73.42, 87.31, 98][Math.floor(step / 4)];
-                        this.playNote(bassNote, 'sawtooth', 0.28, 0.12);
-                    }
-                    if (step % 4 === 0 || step === 14) {
-                        const stab = scaleCombat[Math.floor(Math.random() * scaleCombat.length)];
-                        this.playNote(stab, 'triangle', 0.4, 0.12);
-                    }
-                } else if (theme === 'boss') {
-                    // Intense double-kick, fast arpeggios, menacing chords
-                    if (step % 2 === 0) this.playDrum('kick');
-                    if (step % 4 === 2) this.playDrum('snare');
-                    const arp = [146.83, 174.61, 220, 261.63, 293.66, 349.23, 293.66, 220][step % 8];
-                    this.playNote(arp * 1.5, 'sawtooth', 0.22, 0.14);
-                    if (step === 0) {
-                        this.playNote(55, 'sawtooth', 2.8, 0.20); // Sub bass drop
-                    }
-                } else if (theme === 'night') {
-                    // Sparse ethereal chimes
-                    if (step % 4 === 0 && Math.random() > 0.3) {
-                        const note = scaleNight[Math.floor(Math.random() * scaleNight.length)];
-                        this.playNote(note * 1.5, 'sine', 2.2, 0.07);
-                    }
-                    if (step === 0) {
-                        this.playNote(98, 'sine', 4.0, 0.09); // Deep nocturnal drone
-                    }
-                } else if (theme === 'ashen') {
-                    // Fiery heavy drone & tribal beat
-                    if (step % 8 === 0) this.playDrum('kick');
-                    if (step % 4 === 0) this.playNote(65.41, 'sawtooth', 1.8, 0.14);
-                    if (step % 2 === 1) this.playNote(392 + Math.random() * 20, 'triangle', 0.4, 0.05);
+            // 3. Concert Felt Piano (broken chord voicings & counter-rhythm)
+            if (inst.piano) {
+                if (sub === 0) {
+                    this.playPiano(this.degreeToFreq(chord[0], 0), time, stepDur * 4.5, 0.11, -0.15);
+                    this.playPiano(this.degreeToFreq(chord[1], 0), time + 0.025, stepDur * 4.0, 0.09, 0.05);
+                } else if (sub === 2 || sub === 6) {
+                    const deg = chord[(sub / 2) % chord.length];
+                    this.playPiano(this.degreeToFreq(deg, 1), time, stepDur * 2.8, 0.075, 0.15);
+                } else if (sub === 4 && !isQuiet) {
+                    this.playPiano(this.degreeToFreq(chord[2], 0), time, stepDur * 3.5, 0.085, -0.08);
                 }
-            }, 300); // 100 BPM 16th notes
+            }
+
+            // 4. Celtic Harp Arpeggios (flowing eighth-note shimmer)
+            if (inst.harp && (!isIntense || sub % 2 === 0)) {
+                const arpOrder = [0, 1, 2, 3, 2, 1, 2, 3];
+                const deg = chord[arpOrder[sub] % chord.length];
+                const oct = sub >= 3 && sub <= 5 ? 1 : 0;
+                const pan = -0.35 + (sub / 7) * 0.7;
+                this.playHarp(this.degreeToFreq(deg, oct), time, stepDur * 3.4, isQuiet ? 0.065 : 0.085, pan);
+            }
+
+            // 5. Primary Composed Melody (Solo Flute / Piano / Heroic Horn)
+            const melDeg = melRow[sub];
+            if (melDeg !== -1) {
+                // Measure how long this note sustains until next melody note
+                let hold = 1;
+                for (let k = sub + 1; k < 8 && melRow[k] === -1; k++) hold++;
+                const noteDur = stepDur * (hold + 0.35);
+                const melFreq = this.degreeToFreq(melDeg, 1);
+
+                if (theme === 'boss' || theme === 'ashen') {
+                    this.playHorn(this.degreeToFreq(melDeg, 0), time, noteDur, 0.14, 0.15);
+                    if (inst.flute > 0.5) this.playFlute(melFreq, time, noteDur, 0.07, -0.2);
+                } else if (theme === 'night' || theme === 'astral') {
+                    this.playPiano(melFreq, time, noteDur * 1.4, 0.12, 0.1);
+                    if (hold >= 2) this.playBell(this.degreeToFreq(melDeg, 2), time, noteDur * 1.6, 0.065, -0.3);
+                } else {
+                    if (inst.flute > 0) this.playFlute(melFreq, time, noteDur, 0.105 * inst.flute, -0.15);
+                    if (inst.horn > 0.4) this.playHorn(this.degreeToFreq(melDeg, 0), time, noteDur, 0.095 * inst.horn, 0.22);
+                    if (inst.flute <= 0.5) this.playPiano(melFreq, time, noteDur * 1.3, 0.11, 0.08);
+                }
+            }
+
+            // 6. Shimmering Celesta Bells on accent beats
+            if (inst.bells > 0 && (sub === 0 || sub === 5) && (bar % 2 === 0 || theme === 'astral')) {
+                const bellDeg = chord[(bar + sub) % chord.length];
+                this.playBell(this.degreeToFreq(bellDeg, 2), time, stepDur * 5.0, 0.058 * inst.bells, (sub === 0 ? -0.35 : 0.35));
+            }
+
+            // 7. Cinematic Percussion (adaptive to movement + combat/boss)
+            const percLevel = theme === 'boss' ? 1.0 : theme === 'combat' ? 0.85 : theme === 'ashen' ? 0.65 : inst.perc;
+            if (percLevel > 0.05) {
+                if (theme === 'boss') {
+                    if (sub === 0 || sub === 3 || sub === 4 || sub === 6) this.playPerc('taiko', time, 0.26);
+                    if (sub === 2 || sub === 6) this.playPerc('snare', time, 0.20);
+                } else if (theme === 'combat') {
+                    if (sub === 0 || sub === 4) this.playPerc('taiko', time, 0.24);
+                    if (sub === 2 || sub === 6) this.playPerc('snare', time, 0.16);
+                    if (sub % 2 === 1) this.playPerc('shaker', time, 0.14);
+                } else {
+                    if (sub === 0) this.playPerc('taiko', time, 0.16 * percLevel);
+                    if (sub === 4 && percLevel > 0.5) this.playPerc('taiko', time, 0.11 * percLevel);
+                    if (sub === 2 || sub === 6) this.playPerc('shaker', time, 0.12 * percLevel);
+                }
+            }
+        }
+
+        startMusicScheduler() {
+            if (this.schedulerTimer) clearInterval(this.schedulerTimer);
+            this.nextNoteTime = this.ctx ? this.ctx.currentTime + 0.1 : 0;
+
+            this.schedulerTimer = setInterval(() => {
+                if (!this.ctx || !window.gameStarted) return;
+                if (this.ctx.state === 'suspended') return;
+                this.updateThemeState();
+
+                const cfg = this.themeModes[this.currentTheme] || this.themeModes.peaceful;
+                const eighthDur = (60 / cfg.bpm) / 2;
+
+                // If browser tab was backgrounded, snap nextNoteTime forward cleanly
+                if (this.nextNoteTime < this.ctx.currentTime - 0.5) {
+                    this.nextNoteTime = this.ctx.currentTime + 0.05;
+                }
+
+                while (this.nextNoteTime < this.ctx.currentTime + 0.16) {
+                    this.scheduleStep(this.currentStep, this.nextNoteTime, eighthDur);
+                    this.nextNoteTime += eighthDur;
+                    this.currentStep = (this.currentStep + 1) % (this.totalBars * this.stepsPerBar);
+                }
+            }, 50);
         }
     }
 
@@ -909,9 +1457,12 @@
                 if (idx <= text.length) {
                     element.textContent = text.slice(0, idx);
                     idx++;
-                    // Play chirp sound every 3rd non-whitespace char
-                    if (idx % 3 === 0 && text[idx - 1] !== ' ' && bgmEngine) {
-                        bgmEngine.playTalkBlip(charKey);
+                    // Play expressive formant voice syllables only in RPG Formant Voice mode (no beeps over TTS!)
+                    const voiceMode = window.voiceMode || 'natural';
+                    const ch = text[idx - 1];
+                    if (voiceMode === 'rpg_synth' && idx % 3 === 0 && ch && /[a-z0-9]/i.test(ch) && bgmEngine) {
+                        const npcId = window.dlgNpc?.id || charKey;
+                        bgmEngine.playCharacterVoiceSyllable(npcId, ch, idx);
                     }
                 } else {
                     clearInterval(this.typewriterTimer);
@@ -1160,14 +1711,14 @@
             this.container = document.createElement('div');
             this.container.id = 'active-quest-compass';
             this.container.style.cssText = `
-                position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
-                z-index: 15; display: flex; align-items: center; gap: 8px;
-                padding: 6px 16px; background: rgba(5, 14, 24, 0.85);
-                border: 1px solid rgba(128, 222, 234, 0.45); border-radius: 20px;
+                position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+                z-index: 15; display: flex; align-items: center; gap: 7px;
+                padding: 5px 13px; background: rgba(5, 14, 24, 0.68);
+                border: 1px solid rgba(128, 222, 234, 0.32); border-radius: 18px;
                 color: #e0f7fa; font-family: 'Segoe UI', Tahoma, sans-serif;
-                font-size: 13px; font-weight: 500; letter-spacing: 0.5px;
-                box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6); backdrop-filter: blur(6px);
-                pointer-events: none; transition: opacity 0.3s;
+                font-size: 12px; font-weight: 500; letter-spacing: 0.4px;
+                box-shadow: 0 3px 14px rgba(0, 0, 0, 0.42); backdrop-filter: blur(5px);
+                pointer-events: none; opacity: var(--hud-opacity, 0.92); transition: opacity 0.25s;
             `;
             this.container.innerHTML = `
                 <span id="compass-arrow" style="display:inline-block; font-size:16px; color:#ffd783; transition:transform 0.15s ease-out;">▲</span>
@@ -1229,6 +1780,7 @@
     // --------------------------------------------------------------------------
     let screenShakeIntensity = 0;
     function triggerScreenShake(amount = 0.25) {
+        if (window.screenShakeEnabled === false) return;
         screenShakeIntensity = Math.min(0.6, screenShakeIntensity + amount);
     }
 
@@ -1726,19 +2278,48 @@
             this.currentLang = localStorage.getItem('aethel_language') || 'en';
             if (!I18N_DICTIONARIES[this.currentLang]) this.currentLang = 'en';
 
+            // Audio & Voice prefs
             this.masterVol = parseFloat(localStorage.getItem('aethel_master_vol') || '0.85');
-            this.musicVol = parseFloat(localStorage.getItem('aethel_music_vol') || '0.70');
+            this.musicVol = parseFloat(localStorage.getItem('aethel_music_vol') || '0.78');
             this.sfxVol = parseFloat(localStorage.getItem('aethel_sfx_vol') || '0.85');
+            this.voiceVol = parseFloat(localStorage.getItem('aethel_voice_vol') || '0.88');
+            this.musicEnabled = localStorage.getItem('aethel_music_enabled') !== 'false';
+            this.voiceMode = localStorage.getItem('aethel_voice_mode') || 'natural'; // 'natural' | 'rpg_synth' | 'off'
+            this.ambientChatter = localStorage.getItem('aethel_ambient_chatter') !== 'false';
+
+            // Controls prefs
             this.mouseSens = parseFloat(localStorage.getItem('aethel_mouse_sens') || '1.0');
             this.invertY = localStorage.getItem('aethel_invert_y') === 'true';
 
+            // HUD / UI clutter & visibility prefs
+            const savedHud = (() => {
+                try { return JSON.parse(localStorage.getItem('aethel_hud_prefs') || '{}'); } catch (e) { return {}; }
+            })();
+            this.hudPrefs = Object.assign({
+                minimalHud: false,
+                showQuestLog: true,
+                showCompass: true,
+                showMinimap: true,
+                showClock: true,
+                showControlsHint: false, // Less annoying by default (H still shows full guide)
+                showCrosshair: true,
+                showDamageText: true,
+                showSpeechBubbles: true,
+                screenShake: true,
+                hudOpacity: 0.90
+            }, savedHud);
+
+            this.activeTab = 'hud';
             this.modalEl = null;
             this.audioHandle = null;
             this.bgmHandle = null;
             this.controlsHandle = null;
+            this.nowPlayingTimer = null;
 
             this.initDOM();
             this.applyLanguage(this.currentLang);
+            this.applyHudPrefs();
+            this.applyVoicePrefs();
             this.bindGlobalEvents();
         }
 
@@ -1752,6 +2333,39 @@
             this.bgmHandle = bgmHandle;
             this.controlsHandle = controlsHandle;
             this.applyAudioAndControls();
+            this.applyVoicePrefs();
+        }
+
+        saveHudPrefs() {
+            try { localStorage.setItem('aethel_hud_prefs', JSON.stringify(this.hudPrefs)); } catch (e) {}
+        }
+
+        applyHudPrefs() {
+            const p = this.hudPrefs;
+            const b = document.body;
+            b.classList.toggle('hud-minimal', !!p.minimalHud);
+            b.classList.toggle('hud-hide-quest', !p.showQuestLog);
+            b.classList.toggle('hud-hide-compass', !p.showCompass);
+            b.classList.toggle('hud-hide-minimap', !p.showMinimap);
+            b.classList.toggle('hud-hide-clock', !p.showClock);
+            b.classList.toggle('hud-hide-controls', !p.showControlsHint);
+            b.classList.toggle('hud-hide-crosshair', !p.showCrosshair);
+            b.classList.toggle('hud-hide-damage', !p.showDamageText);
+            b.classList.toggle('hud-hide-bubbles', !p.showSpeechBubbles);
+            document.documentElement.style.setProperty('--hud-opacity', String(p.hudOpacity));
+            window.screenShakeEnabled = !!p.screenShake;
+        }
+
+        applyVoicePrefs() {
+            window.voiceMode = this.voiceMode;
+            window.voiceVolume = this.voiceVol;
+            window.ambientChatterEnabled = this.ambientChatter;
+            if (typeof window.setSpeechEnabled === 'function') {
+                window.setSpeechEnabled(this.voiceMode !== 'off');
+            }
+            if (this.voiceMode !== 'natural' && typeof window.stopSpeech === 'function') {
+                window.stopSpeech();
+            }
         }
 
         initDOM() {
@@ -1761,8 +2375,8 @@
             modal.id = 'game-settings-modal';
             modal.style.cssText = `
                 position: fixed; inset: 0; z-index: 1000000; display: none;
-                align-items: center; justify-content: center; padding: 18px;
-                background: rgba(3, 7, 14, 0.88); backdrop-filter: blur(12px);
+                align-items: center; justify-content: center; padding: 16px;
+                background: rgba(3, 7, 14, 0.84); backdrop-filter: blur(12px);
                 color: #e0f7fa; font-family: 'Segoe UI', Tahoma, sans-serif;
                 cursor: default; pointer-events: auto; box-sizing: border-box;
             `;
@@ -1772,53 +2386,87 @@
                 langButtonsHtml += `
                     <button type="button" class="lang-select-btn" data-lang="${code}" style="
                         display: flex; flex-direction: column; align-items: center; justify-content: center;
-                        padding: 10px 8px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.3);
+                        padding: 9px 7px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.28);
                         background: rgba(10,25,38,0.7); color: #e0f7fa; cursor: pointer;
-                        transition: all 0.15s ease; font-family: inherit; position: relative;
+                        transition: all 0.15s ease; font-family: inherit;
                     ">
-                        <span style="font-size: 22px; line-height: 1.2;">${info.flag}</span>
-                        <span style="font-size: 13px; font-weight: bold; margin-top: 4px; color: #80deea;">${info.native}</span>
+                        <span style="font-size: 20px; line-height: 1.2;">${info.flag}</span>
+                        <span style="font-size: 12.5px; font-weight: bold; margin-top: 3px; color: #80deea;">${info.native}</span>
                         <span style="font-size: 10px; color: #90a4ae;">${info.name}</span>
                     </button>
                 `;
             }
 
+            const toggleRow = (id, label, desc, checked) => `
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 10px; border-radius:7px; background:rgba(128,222,234,0.05); border:1px solid rgba(128,222,234,0.12); cursor:pointer;">
+                    <div>
+                        <div style="font-size:13px; font-weight:600; color:#e0f7fa;">${label}</div>
+                        ${desc ? `<div style="font-size:11px; color:#90a4ae;">${desc}</div>` : ''}
+                    </div>
+                    <input type="checkbox" id="${id}" ${checked ? 'checked' : ''} style="width:18px; height:18px; accent-color:#80deea; cursor:pointer;">
+                </label>
+            `;
+
             modal.innerHTML = `
                 <div id="settings-card" style="
-                    width: min(640px, 95vw); max-height: 88vh; overflow-y: auto;
+                    width: min(660px, 95vw); max-height: 88vh; overflow-y: auto;
                     background: linear-gradient(150deg, rgba(8, 20, 32, 0.98), rgba(14, 11, 26, 0.98));
-                    border: 2px solid #80deea; border-radius: 12px; padding: 24px;
-                    box-shadow: 0 16px 50px rgba(0,0,0,0.85), 0 0 35px rgba(0,229,255,0.22);
-                    box-sizing: border-box; display: flex; flex-direction: column; gap: 18px;
+                    border: 1.5px solid rgba(128,222,234,0.65); border-radius: 14px; padding: 22px;
+                    box-shadow: 0 18px 55px rgba(0,0,0,0.85), 0 0 32px rgba(0,229,255,0.18);
+                    box-sizing: border-box; display: flex; flex-direction: column; gap: 16px;
                 ">
-                    <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(128,222,234,0.25); padding-bottom: 12px;">
-                        <h2 id="settings-modal-title" style="margin: 0; color: #ffd783; font-size: 22px; letter-spacing: 1.5px; display: flex; align-items: center; gap: 10px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(128,222,234,0.22); padding-bottom: 10px;">
+                        <h2 id="settings-modal-title" style="margin: 0; color: #ffd783; font-size: 20px; letter-spacing: 1.5px; display: flex; align-items: center; gap: 8px;">
                             ⚙️ GAME SETTINGS
                         </h2>
                         <button type="button" id="settings-close-x" style="
-                            background: transparent; border: none; color: #80deea; font-size: 24px;
+                            background: transparent; border: none; color: #80deea; font-size: 22px;
                             cursor: pointer; line-height: 1; padding: 0 4px;
                         ">✕</button>
                     </div>
 
-                    <!-- 1. LANGUAGE SELECTOR -->
-                    <div>
-                        <div id="settings-lang-header" style="font-size: 13px; font-weight: bold; color: #80deea; letter-spacing: 1px; margin-bottom: 10px; text-transform: uppercase;">
-                            🌐 SELECT LANGUAGE (11 LANGUAGES)
+                    <!-- CLEAN TAB BAR -->
+                    <div id="settings-tabs" style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" class="settings-tab-btn" data-tab="hud" style="flex:1; min-width:110px; padding:9px 10px; border-radius:8px; border:1px solid #ffd783; background:rgba(255,215,131,0.16); color:#ffd783; font-weight:bold; font-size:12.5px; cursor:pointer;">🖥️ HUD &amp; UI</button>
+                        <button type="button" class="settings-tab-btn" data-tab="audio" style="flex:1; min-width:110px; padding:9px 10px; border-radius:8px; border:1px solid rgba(128,222,234,0.3); background:rgba(10,25,38,0.6); color:#b2ebf2; font-weight:bold; font-size:12.5px; cursor:pointer;">🎵 Music &amp; Audio</button>
+                        <button type="button" class="settings-tab-btn" data-tab="voices" style="flex:1; min-width:110px; padding:9px 10px; border-radius:8px; border:1px solid rgba(128,222,234,0.3); background:rgba(10,25,38,0.6); color:#b2ebf2; font-weight:bold; font-size:12.5px; cursor:pointer;">🗣️ Voices</button>
+                        <button type="button" class="settings-tab-btn" data-tab="controls" style="flex:1; min-width:110px; padding:9px 10px; border-radius:8px; border:1px solid rgba(128,222,234,0.3); background:rgba(10,25,38,0.6); color:#b2ebf2; font-weight:bold; font-size:12.5px; cursor:pointer;">🎮 Controls &amp; Lang</button>
+                    </div>
+
+                    <!-- TAB 1: HUD & UI TOGGLES -->
+                    <div class="settings-tab-pane" data-pane="hud" style="display:flex; flex-direction:column; gap:10px;">
+                        ${toggleRow('chk-hud-minimal', '✨ Minimal / Cinematic HUD (Shortcut: U)', 'Hides non-essential HUD overlays for pure immersion', this.hudPrefs.minimalHud)}
+                        <div style="background: rgba(4,12,20,0.55); padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.15);">
+                            <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+                                <span>HUD Opacity</span>
+                                <strong id="val-hud-opacity" style="color:#ffd783;">${Math.round(this.hudPrefs.hudOpacity * 100)}%</strong>
+                            </div>
+                            <input type="range" id="slider-hud-opacity" min="0.35" max="1.0" step="0.05" value="${this.hudPrefs.hudOpacity}" style="width:100%; accent-color:#80deea; cursor:pointer;">
                         </div>
-                        <div id="settings-lang-grid" style="
-                            display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px;
-                        ">
-                            ${langButtonsHtml}
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:8px;">
+                            ${toggleRow('chk-hud-quest', 'Quest Log Panel', '', this.hudPrefs.showQuestLog)}
+                            ${toggleRow('chk-hud-compass', 'Top Quest Compass', '', this.hudPrefs.showCompass)}
+                            ${toggleRow('chk-hud-minimap', 'Minimap Radar', '', this.hudPrefs.showMinimap)}
+                            ${toggleRow('chk-hud-clock', 'Day / Night Clock', '', this.hudPrefs.showClock)}
+                            ${toggleRow('chk-hud-controls', 'Bottom-Left Controls Hint', '', this.hudPrefs.showControlsHint)}
+                            ${toggleRow('chk-hud-crosshair', 'Center Crosshair', '', this.hudPrefs.showCrosshair)}
+                            ${toggleRow('chk-hud-damage', 'Floating Damage Numbers', '', this.hudPrefs.showDamageText)}
+                            ${toggleRow('chk-hud-bubbles', 'Villager Speech Bubbles', '', this.hudPrefs.showSpeechBubbles)}
+                            ${toggleRow('chk-hud-shake', 'Combat Screen Shake', '', this.hudPrefs.screenShake)}
                         </div>
                     </div>
 
-                    <!-- 2. AUDIO SLIDERS -->
-                    <div style="background: rgba(4, 12, 20, 0.6); padding: 14px 16px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.18);">
-                        <div id="settings-audio-header" style="font-size: 13px; font-weight: bold; color: #80deea; letter-spacing: 1px; margin-bottom: 12px; text-transform: uppercase;">
-                            🔊 AUDIO SETTINGS
+                    <!-- TAB 2: 128-BAR MUSIC & AUDIO -->
+                    <div class="settings-tab-pane" data-pane="audio" style="display:none; flex-direction:column; gap:12px;">
+                        <div style="background: rgba(8,28,40,0.65); padding: 12px 14px; border-radius: 9px; border: 1px solid rgba(255,215,131,0.32); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                            <div>
+                                <div style="font-size:11px; color:#ffd783; letter-spacing:1px; text-transform:uppercase;">🎼 128-Bar Dynamic Symphonic Score</div>
+                                <div id="music-now-playing" style="font-size:13px; color:#e0f7fa; margin-top:3px;">Movement I · Bar 1 / 128</div>
+                            </div>
+                            <button type="button" id="btn-next-movement" style="padding:7px 12px; border-radius:6px; border:1px solid #80deea; background:rgba(128,222,234,0.12); color:#80deea; font-size:12px; font-weight:bold; cursor:pointer;">⏭ Next Movement</button>
                         </div>
-                        <div style="display: flex; flex-direction: column; gap: 10px;">
+                        ${toggleRow('chk-music-enabled', 'Enable 128-Bar Dynamic Soundtrack', 'Orchestral piano, harp, strings, flute, horns & percussion', this.musicEnabled)}
+                        <div style="background: rgba(4, 12, 20, 0.6); padding: 14px 16px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.18); display: flex; flex-direction: column; gap: 11px;">
                             <div>
                                 <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
                                     <span id="label-master-vol">Master Volume</span>
@@ -1843,39 +2491,200 @@
                         </div>
                     </div>
 
-                    <!-- 3. CONTROLS & CAMERA -->
-                    <div style="background: rgba(4, 12, 20, 0.6); padding: 14px 16px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.18);">
-                        <div id="settings-ctrl-header" style="font-size: 13px; font-weight: bold; color: #80deea; letter-spacing: 1px; margin-bottom: 12px; text-transform: uppercase;">
-                            🎮 CONTROLS & CAMERA
-                        </div>
-                        <div style="display: flex; flex-direction: column; gap: 10px;">
+                    <!-- TAB 3: CHARACTER VOICES -->
+                    <div class="settings-tab-pane" data-pane="voices" style="display:none; flex-direction:column; gap:12px;">
+                        <div style="background: rgba(4,12,20,0.6); padding: 14px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.18); display:flex; flex-direction:column; gap:10px;">
+                            <div style="font-size:12.5px; font-weight:bold; color:#80deea;">Character Voice Style (27 Unique NPC Cast Profiles)</div>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(165px, 1fr)); gap:8px;">
+                                <button type="button" class="voice-mode-btn" data-vmode="natural" style="padding:10px; border-radius:8px; border:1px solid rgba(128,222,234,0.35); background:rgba(10,25,38,0.7); color:#e0f7fa; cursor:pointer; text-align:left;">
+                                    <div style="font-weight:bold; font-size:13px;">🎙️ Natural Speech</div>
+                                    <div style="font-size:11px; color:#9ebbc2; margin-top:3px;">Multi-voice human casting with natural phrasing &amp; pauses</div>
+                                </button>
+                                <button type="button" class="voice-mode-btn" data-vmode="rpg_synth" style="padding:10px; border-radius:8px; border:1px solid rgba(128,222,234,0.35); background:rgba(10,25,38,0.7); color:#e0f7fa; cursor:pointer; text-align:left;">
+                                    <div style="font-weight:bold; font-size:13px;">🎶 RPG Formant Voices</div>
+                                    <div style="font-size:11px; color:#9ebbc2; margin-top:3px;">Expressive Zelda-style vocal synth (zero AI TTS)</div>
+                                </button>
+                                <button type="button" class="voice-mode-btn" data-vmode="off" style="padding:10px; border-radius:8px; border:1px solid rgba(128,222,234,0.35); background:rgba(10,25,38,0.7); color:#e0f7fa; cursor:pointer; text-align:left;">
+                                    <div style="font-weight:bold; font-size:13px;">🔇 Voices Off</div>
+                                    <div style="font-size:11px; color:#9ebbc2; margin-top:3px;">Clean silent dialogue text only</div>
+                                </button>
+                            </div>
                             <div>
                                 <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
-                                    <span id="label-mouse-sens">Mouse Sensitivity</span>
-                                    <strong id="val-mouse-sens" style="color:#ffd783;">${this.mouseSens.toFixed(1)}x</strong>
+                                    <span>Voice Volume</span>
+                                    <strong id="val-voice-vol" style="color:#ffd783;">${Math.round(this.voiceVol * 100)}%</strong>
                                 </div>
-                                <input type="range" id="slider-mouse-sens" min="0.2" max="3.0" step="0.1" value="${this.mouseSens}" style="width:100%; accent-color:#80deea; cursor:pointer;">
+                                <input type="range" id="slider-voice-vol" min="0" max="1" step="0.02" value="${this.voiceVol}" style="width:100%; accent-color:#80deea; cursor:pointer;">
                             </div>
-                            <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
-                                <input type="checkbox" id="chk-invert-y" ${this.invertY ? 'checked' : ''} style="accent-color:#80deea;">
-                                <span id="label-invert-y">Invert Y-Axis</span>
-                            </label>
+                            ${toggleRow('chk-ambient-chatter', 'Ambient Villager Walk-By Chatter', 'Villagers call out greetings when you walk near them', this.ambientChatter)}
+                            <div style="display:flex; align-items:center; gap:10px;">
+                                <button type="button" id="btn-test-voice" style="padding:8px 14px; border-radius:6px; border:1px solid #ffd783; background:rgba(255,215,131,0.12); color:#ffd783; font-size:12px; font-weight:bold; cursor:pointer;">🔊 Preview Random NPC Voice</button>
+                                <span id="voice-preview-label" style="font-size:11.5px; color:#9ebbc2;"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 4: CONTROLS & LANGUAGE -->
+                    <div class="settings-tab-pane" data-pane="controls" style="display:none; flex-direction:column; gap:12px;">
+                        <div style="background: rgba(4, 12, 20, 0.6); padding: 14px 16px; border-radius: 8px; border: 1px solid rgba(128,222,234,0.18);">
+                            <div id="settings-ctrl-header" style="font-size: 13px; font-weight: bold; color: #80deea; letter-spacing: 1px; margin-bottom: 12px; text-transform: uppercase;">
+                                🎮 CONTROLS &amp; CAMERA
+                            </div>
+                            <div style="display: flex; flex-direction: column; gap: 10px;">
+                                <div>
+                                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+                                        <span id="label-mouse-sens">Mouse Sensitivity</span>
+                                        <strong id="val-mouse-sens" style="color:#ffd783;">${this.mouseSens.toFixed(1)}x</strong>
+                                    </div>
+                                    <input type="range" id="slider-mouse-sens" min="0.2" max="3.0" step="0.1" value="${this.mouseSens}" style="width:100%; accent-color:#80deea; cursor:pointer;">
+                                </div>
+                                <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                                    <input type="checkbox" id="chk-invert-y" ${this.invertY ? 'checked' : ''} style="accent-color:#80deea;">
+                                    <span id="label-invert-y">Invert Y-Axis</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div id="settings-lang-header" style="font-size: 13px; font-weight: bold; color: #80deea; letter-spacing: 1px; margin-bottom: 10px; text-transform: uppercase;">
+                                🌐 SELECT LANGUAGE (11 LANGUAGES)
+                            </div>
+                            <div id="settings-lang-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 7px;">
+                                ${langButtonsHtml}
+                            </div>
                         </div>
                     </div>
 
                     <!-- FOOTER ACTIONS -->
-                    <div style="display: flex; justify-content: flex-end; margin-top: 4px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px; border-top: 1px solid rgba(128,222,234,0.18); padding-top: 12px;">
+                        <span style="font-size:11px; color:#7fa0ab;">Shortcuts: <b>O</b> Settings · <b>U</b> Minimal HUD · <b>H</b> Guide</span>
                         <button type="button" id="settings-save-btn" style="
-                            padding: 12px 28px; font-size: 14px; font-weight: bold;
+                            padding: 10px 24px; font-size: 13.5px; font-weight: bold;
                             color: #051017; background: linear-gradient(90deg, #ffd783, #00e5ff);
                             border: none; border-radius: 6px; cursor: pointer; letter-spacing: 1px;
-                            box-shadow: 0 4px 16px rgba(0,229,255,0.35); transition: transform 0.15s;
-                        ">SAVE & CLOSE</button>
+                            box-shadow: 0 4px 16px rgba(0,229,255,0.35);
+                        ">SAVE &amp; CLOSE</button>
                     </div>
                 </div>
             `;
             document.body.appendChild(modal);
             this.modalEl = modal;
+
+            // Tab switching
+            modal.querySelectorAll('.settings-tab-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.switchTab(btn.dataset.tab);
+                });
+            });
+
+            // HUD toggle bindings
+            const bindHudChk = (id, key) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('change', (e) => {
+                    this.hudPrefs[key] = e.target.checked;
+                    this.saveHudPrefs();
+                    this.applyHudPrefs();
+                });
+            };
+            bindHudChk('chk-hud-minimal', 'minimalHud');
+            bindHudChk('chk-hud-quest', 'showQuestLog');
+            bindHudChk('chk-hud-compass', 'showCompass');
+            bindHudChk('chk-hud-minimap', 'showMinimap');
+            bindHudChk('chk-hud-clock', 'showClock');
+            bindHudChk('chk-hud-controls', 'showControlsHint');
+            bindHudChk('chk-hud-crosshair', 'showCrosshair');
+            bindHudChk('chk-hud-damage', 'showDamageText');
+            bindHudChk('chk-hud-bubbles', 'showSpeechBubbles');
+            bindHudChk('chk-hud-shake', 'screenShake');
+
+            const sOpacity = document.getElementById('slider-hud-opacity');
+            if (sOpacity) {
+                sOpacity.addEventListener('input', (e) => {
+                    this.hudPrefs.hudOpacity = parseFloat(e.target.value);
+                    document.getElementById('val-hud-opacity').innerText = `${Math.round(this.hudPrefs.hudOpacity * 100)}%`;
+                    this.saveHudPrefs();
+                    this.applyHudPrefs();
+                });
+            }
+
+            // Music toggle & movement skip
+            const chkMusic = document.getElementById('chk-music-enabled');
+            if (chkMusic) {
+                chkMusic.addEventListener('change', (e) => {
+                    this.musicEnabled = e.target.checked;
+                    localStorage.setItem('aethel_music_enabled', String(this.musicEnabled));
+                    if (this.bgmHandle) this.bgmHandle.enabled = this.musicEnabled;
+                });
+            }
+            const btnNextMov = document.getElementById('btn-next-movement');
+            if (btnNextMov) {
+                btnNextMov.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (this.bgmHandle && typeof this.bgmHandle.skipToNextMovement === 'function') {
+                        this.bgmHandle.skipToNextMovement();
+                        this.refreshNowPlaying();
+                    }
+                });
+            }
+
+            // Voice mode buttons
+            modal.querySelectorAll('.voice-mode-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.voiceMode = btn.dataset.vmode;
+                    localStorage.setItem('aethel_voice_mode', this.voiceMode);
+                    this.applyVoicePrefs();
+                    this.updateVoiceModePills();
+                });
+            });
+            this.updateVoiceModePills();
+
+            const sVoice = document.getElementById('slider-voice-vol');
+            if (sVoice) {
+                sVoice.addEventListener('input', (e) => {
+                    this.voiceVol = parseFloat(e.target.value);
+                    document.getElementById('val-voice-vol').innerText = `${Math.round(this.voiceVol * 100)}%`;
+                    localStorage.setItem('aethel_voice_vol', this.voiceVol);
+                    this.applyVoicePrefs();
+                });
+            }
+
+            const chkChatter = document.getElementById('chk-ambient-chatter');
+            if (chkChatter) {
+                chkChatter.addEventListener('change', (e) => {
+                    this.ambientChatter = e.target.checked;
+                    localStorage.setItem('aethel_ambient_chatter', String(this.ambientChatter));
+                    this.applyVoicePrefs();
+                });
+            }
+
+            const btnTestVoice = document.getElementById('btn-test-voice');
+            if (btnTestVoice) {
+                const samples = [
+                    { id: 'blacksmith', name: 'Blacksmith Boris', line: 'Bring me three Aether Shards, and I will temper that steel properly!' },
+                    { id: 'merchant', name: 'Merchant Lira', line: 'Welcome back, traveler! Fresh apples and potions just arrived.' },
+                    { id: 'hermit', name: 'Hermit of Aethel', line: 'Listen closely... the veil remembers every step you take.' },
+                    { id: 'hazel', name: 'Mika the Bunny', line: 'Hehe! Ready for hide-and-seek? Count to ten and come find me!' },
+                    { id: 'ignis', name: 'Chief Ignis', line: 'The Caldera burns hotter tonight. Stand ready, Resonator.' },
+                    { id: 'archivist_selene', name: 'Archivist Selene', line: 'Beyond the outer wards waits the Echo Crown. Are you prepared?' }
+                ];
+                let sampleIdx = 0;
+                btnTestVoice.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const s = samples[sampleIdx++ % samples.length];
+                    const lbl = document.getElementById('voice-preview-label');
+                    if (lbl) lbl.innerText = `${s.name}`;
+                    if (this.voiceMode === 'rpg_synth' && this.bgmHandle) {
+                        for (let i = 0; i < 12; i++) {
+                            setTimeout(() => this.bgmHandle.playCharacterVoiceSyllable(s.id, s.line[i * 2] || 'a', i), i * 65);
+                        }
+                    } else if (this.voiceMode === 'natural' && typeof window.speakLine === 'function') {
+                        window.speakLine(s.line, { id: s.id, name: s.name });
+                    }
+                });
+            }
 
             // Wire up language buttons
             modal.querySelectorAll('.lang-select-btn').forEach(btn => {
@@ -1886,7 +2695,7 @@
                 });
             });
 
-            // Wire up audio sliders
+            // Wire up audio & camera sliders
             const sMaster = document.getElementById('slider-master-vol');
             const sMusic = document.getElementById('slider-music-vol');
             const sSfx = document.getElementById('slider-sfx-vol');
@@ -1939,14 +2748,43 @@
             if (closeX) closeX.addEventListener('click', () => this.closeModal());
             if (saveBtn) saveBtn.addEventListener('click', () => this.closeModal());
 
-            // Click outside card to close
             modal.addEventListener('click', (e) => {
                 if (e.target === modal) this.closeModal();
             });
         }
 
+        switchTab(tabName) {
+            this.activeTab = tabName;
+            if (!this.modalEl) return;
+            this.modalEl.querySelectorAll('.settings-tab-btn').forEach(btn => {
+                const active = btn.dataset.tab === tabName;
+                btn.style.borderColor = active ? '#ffd783' : 'rgba(128,222,234,0.3)';
+                btn.style.background = active ? 'rgba(255,215,131,0.16)' : 'rgba(10,25,38,0.6)';
+                btn.style.color = active ? '#ffd783' : '#b2ebf2';
+            });
+            this.modalEl.querySelectorAll('.settings-tab-pane').forEach(pane => {
+                pane.style.display = pane.dataset.pane === tabName ? 'flex' : 'none';
+            });
+            if (tabName === 'audio') this.refreshNowPlaying();
+        }
+
+        updateVoiceModePills() {
+            if (!this.modalEl) return;
+            this.modalEl.querySelectorAll('.voice-mode-btn').forEach(btn => {
+                const active = btn.dataset.vmode === this.voiceMode;
+                btn.style.borderColor = active ? '#ffd783' : 'rgba(128,222,234,0.35)';
+                btn.style.background = active ? 'rgba(0,229,255,0.2)' : 'rgba(10,25,38,0.7)';
+            });
+        }
+
+        refreshNowPlaying() {
+            const el = document.getElementById('music-now-playing');
+            if (!el || !this.bgmHandle || typeof this.bgmHandle.getNowPlayingInfo !== 'function') return;
+            const info = this.bgmHandle.getNowPlayingInfo();
+            el.innerText = `${info.movementName}  ·  Bar ${info.bar} / ${info.totalBars}  (${info.theme})`;
+        }
+
         bindGlobalEvents() {
-            // Button on start-screen
             const openSettingsBtn = document.getElementById('open-settings-btn');
             if (openSettingsBtn) {
                 openSettingsBtn.addEventListener('click', (e) => {
@@ -1955,7 +2793,6 @@
                 });
             }
 
-            // Button on in-game HUD
             const hudSettingsBtn = document.getElementById('hud-settings-btn');
             if (hudSettingsBtn) {
                 hudSettingsBtn.addEventListener('click', (e) => {
@@ -1964,26 +2801,34 @@
                 });
             }
 
-            // Keyboard shortcuts 'O' to toggle settings, 'Escape' to close
+            // Keyboard shortcuts: 'O' Settings, 'U' Minimal HUD, 'Escape' close Settings
             window.addEventListener('keydown', (e) => {
                 if (e.code === 'Escape' && window.settingsModalActive) {
                     e.preventDefault();
                     this.closeModal();
                     return;
                 }
-                if (e.code === 'KeyO' && !e.repeat) {
-                    const tag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
-                    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+                const tag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
+                if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
+                if (e.code === 'KeyO' && !e.repeat) {
                     if (window.settingsModalActive) {
                         this.closeModal();
                     } else if (!window.reviveModalActive && !window.dlgActive) {
                         this.openModal();
                     }
+                } else if (e.code === 'KeyU' && !e.repeat && window.gameStarted && !window.settingsModalActive && !window.dlgActive) {
+                    this.hudPrefs.minimalHud = !this.hudPrefs.minimalHud;
+                    const chk = document.getElementById('chk-hud-minimal');
+                    if (chk) chk.checked = this.hudPrefs.minimalHud;
+                    this.saveHudPrefs();
+                    this.applyHudPrefs();
+                    if (window.showMessage) {
+                        window.showMessage(this.hudPrefs.minimalHud ? 'Minimal HUD enabled (Press U to restore)' : 'Full HUD restored', 2200);
+                    }
                 }
             });
 
-            // Expose globally
             window.openGameSettings = () => this.openModal();
             window.closeGameSettings = () => this.closeModal();
         }
@@ -1996,12 +2841,16 @@
             try { document.exitPointerLock(); } catch (e) {}
 
             window.settingsModalActive = true;
-
             this.modalEl.style.display = 'flex';
             this.updateActiveLanguagePill();
+            this.updateVoiceModePills();
+            this.refreshNowPlaying();
+            if (this.nowPlayingTimer) clearInterval(this.nowPlayingTimer);
+            this.nowPlayingTimer = setInterval(() => this.refreshNowPlaying(), 600);
         }
 
         closeModal() {
+            if (this.nowPlayingTimer) { clearInterval(this.nowPlayingTimer); this.nowPlayingTimer = null; }
             if (this.modalEl) this.modalEl.style.display = 'none';
             window.settingsModalActive = false;
 
@@ -2036,7 +2885,7 @@
                     btn.style.background = 'rgba(0, 229, 255, 0.22)';
                     btn.style.boxShadow = '0 0 14px rgba(255, 215, 131, 0.5)';
                 } else {
-                    btn.style.borderColor = 'rgba(128,222,234,0.3)';
+                    btn.style.borderColor = 'rgba(128,222,234,0.28)';
                     btn.style.background = 'rgba(10,25,38,0.7)';
                     btn.style.boxShadow = 'none';
                 }
@@ -2047,7 +2896,6 @@
             const dict = I18N_DICTIONARIES[langCode] || I18N_DICTIONARIES.en;
             const config = I18N_CONFIG[langCode] || I18N_CONFIG.en;
 
-            // RTL / LTR direction handling
             const isRtl = config.dir === 'rtl';
             document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
             if (this.modalEl) {
@@ -2058,29 +2906,20 @@
                 }
             }
 
-            // Start screen / Pause screen
             const startH1 = document.querySelector('#start-screen h1');
             const startDesc = document.getElementById('start-description');
             const startBtn = document.getElementById('start-btn');
             const isPaused = startBtn && startBtn.style.display !== 'none' && window.gameStarted;
 
-            if (startH1) {
-                startH1.innerText = isPaused ? dict.paused_title : dict.game_title;
-            }
-            if (startDesc) {
-                startDesc.innerText = isPaused ? dict.paused_desc : dict.game_subtitle;
-            }
+            if (startH1) startH1.innerText = isPaused ? dict.paused_title : dict.game_title;
+            if (startDesc) startDesc.innerText = isPaused ? dict.paused_desc : dict.game_subtitle;
 
-            // Start screen mode buttons
             const godBtn = document.getElementById('god-mode-btn');
             if (godBtn) godBtn.innerHTML = `${dict.god_mode}<span>${dict.god_mode_desc}</span>`;
-
             const questBtn = document.getElementById('quest-mode-btn');
             if (questBtn) questBtn.innerHTML = `${dict.quest_mode}<span>${dict.quest_mode_desc}</span>`;
-
             const trainBtn = document.getElementById('training-mode-btn');
             if (trainBtn) trainBtn.innerHTML = `${dict.training_mode}<span>${dict.training_mode_desc}</span>`;
-
             const battleBtn = document.getElementById('battle-mode-btn');
             if (battleBtn) battleBtn.innerHTML = `${dict.battle_mode}<span>${dict.battle_mode_desc}</span>`;
 
@@ -2092,7 +2931,6 @@
             const hudSettingsText = document.getElementById('hud-settings-text');
             if (hudSettingsText) hudSettingsText.innerText = dict.tab_settings;
 
-            // Revive Modal
             const reviveModal = document.getElementById('revive-modal');
             if (reviveModal) {
                 const h2 = reviveModal.querySelector('h2');
@@ -2103,20 +2941,13 @@
                 if (spotBtn) spotBtn.innerText = dict.revive_spot_btn;
                 const respawnBtn = document.getElementById('respawn-town-btn');
                 if (respawnBtn) respawnBtn.innerText = dict.respawn_town_btn;
-                if (isRtl) {
-                    reviveModal.style.direction = 'rtl';
-                } else {
-                    reviveModal.style.direction = 'ltr';
-                }
+                reviveModal.style.direction = isRtl ? 'rtl' : 'ltr';
             }
 
-            // Settings Modal Labels
             const titleEl = document.getElementById('settings-modal-title');
             if (titleEl) titleEl.innerHTML = `⚙️ ${dict.settings_title}`;
             const langHdr = document.getElementById('settings-lang-header');
             if (langHdr) langHdr.innerText = `🌐 ${dict.label_language}`;
-            const audioHdr = document.getElementById('settings-audio-header');
-            if (audioHdr) audioHdr.innerText = `🔊 ${dict.tab_audio}`;
             const ctrlHdr = document.getElementById('settings-ctrl-header');
             if (ctrlHdr) ctrlHdr.innerText = `🎮 ${dict.tab_controls}`;
 
@@ -2133,7 +2964,6 @@
             const saveBtn = document.getElementById('settings-save-btn');
             if (saveBtn) saveBtn.innerText = dict.label_close;
 
-            // Dialogue hints
             const kbHint = document.getElementById('dlg-hint-keyboard');
             if (kbHint) kbHint.innerText = dict.dialogue_hint_kb;
             const touchHint = document.getElementById('dlg-hint-touch');
@@ -2141,23 +2971,21 @@
         }
 
         applyAudioAndControls() {
-            // Apply master volume to core Audio engine
             if (this.audioHandle && this.audioHandle.master && this.audioHandle.master.gain) {
-                this.audioHandle.master.gain.value = 0.55 * this.masterVol;
+                this.audioHandle.master.gain.value = 0.60 * this.masterVol;
             }
-            if (this.audioHandle && this.audioHandle.musicGain && this.audioHandle.musicGain.gain) {
-                this.audioHandle.musicGain.gain.value = 0.20 * this.musicVol;
-            }
-            // Apply music & SFX channels to Synthesizer BGM engine
             if (this.bgmHandle) {
+                this.bgmHandle.enabled = this.musicEnabled;
                 if (this.bgmHandle.musicGain && this.bgmHandle.musicGain.gain) {
-                    this.bgmHandle.musicGain.gain.value = 0.28 * this.musicVol;
+                    this.bgmHandle.musicGain.gain.value = 0.34 * this.musicVol;
                 }
                 if (this.bgmHandle.sfxGain && this.bgmHandle.sfxGain.gain) {
-                    this.bgmHandle.sfxGain.gain.value = 0.42 * this.sfxVol;
+                    this.bgmHandle.sfxGain.gain.value = 0.44 * this.sfxVol;
+                }
+                if (this.bgmHandle.voiceGain && this.bgmHandle.voiceGain.gain) {
+                    this.bgmHandle.voiceGain.gain.value = 0.65 * this.voiceVol;
                 }
             }
-            // Apply sensitivity to PointerLockControls
             if (this.controlsHandle) {
                 this.controlsHandle.pointerSpeed = this.mouseSens;
             }
@@ -2174,7 +3002,7 @@
     whenGameReady(() => {
         // Initialize managers
         reviveEngine = new ReviveManager();
-        bgmEngine = new AdvancedMusicSynthesizer();
+        bgmEngine = new SymphonicMusicEngine();
         bgmEngine.init(window.audio);
 
         mobileControlsEngine = new AdvancedMobileControls();

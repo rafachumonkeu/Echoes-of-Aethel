@@ -563,6 +563,86 @@
     body.touch-mode #boss-bar-container { top: 110px; bottom: auto; width: 46vw; }
     body.touch-mode #bunny-seek-hud { top: 136px; bottom: auto; left: 8px; right: auto; }
   }
+
+  /* =========================================================
+     SLEEKER, LESS INTRUSIVE HUD & SETTINGS TOGGLE CLASSES
+     ========================================================= */
+  :root { --hud-opacity: 0.92; }
+  #ui-layer { transition: opacity 0.25s ease; }
+  #quest-log, #minimap, #day-night-hud, #hud-settings-btn, #controls-hint, #weapon-hud, #health-box, #hunger-box {
+    opacity: var(--hud-opacity);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+  }
+  #quest-log {
+    width: min(295px, calc(100vw - 44px));
+    padding: 12px 14px;
+    background: linear-gradient(145deg, rgba(5,16,24,.78), rgba(9,12,24,.74));
+    border-color: rgba(140,236,244,.28);
+    box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  }
+  #quest-name { font-size: 14.5px; margin: 6px 0 4px; }
+  #quest-hint { font-size: 11.5px; margin-bottom: 8px; line-height: 1.45; }
+  #day-night-hud {
+    padding: 6px 12px;
+    font-size: 12.5px;
+    letter-spacing: 1px;
+    background: rgba(5,10,18,.76);
+    border-color: rgba(255,230,180,.42);
+  }
+  #hud-settings-btn {
+    top: 14px;
+    left: 148px;
+    padding: 6px 11px;
+    font-size: 12px;
+    background: rgba(5,10,18,.74);
+    border-color: rgba(128,222,234,.35);
+  }
+  #controls-hint {
+    font-size: 10.5px;
+    padding: 8px 11px;
+    background: rgba(4,12,20,.52);
+    border-color: rgba(255,255,255,.08);
+    color: rgba(220,242,248,.62);
+  }
+  #message-area {
+    opacity: 0;
+    top: 62px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: min(560px, 86vw);
+    padding: 9px 18px;
+    font-size: 13.5px;
+    background: rgba(4,13,22,.82);
+    border-color: rgba(140,236,244,.32);
+    border-radius: 10px;
+  }
+  #minimap { width: 142px; height: 142px; border-color: rgba(140,236,244,.42); }
+  #weapon-hud { font-size: 11.5px; padding: 5px 10px; background: rgba(4,13,22,.56); }
+
+  /* Individual HUD visibility toggles driven by Settings */
+  body.hud-hide-quest #quest-log { display: none !important; }
+  body.hud-hide-compass #active-quest-compass { display: none !important; }
+  body.hud-hide-minimap #minimap { display: none !important; }
+  body.hud-hide-controls #controls-hint { display: none !important; }
+  body.hud-hide-clock #day-night-hud { display: none !important; }
+  body.hud-hide-clock #hud-settings-btn { left: 22px; }
+  body.hud-hide-crosshair #crosshair { display: none !important; }
+  body.hud-hide-bubbles #speech-layer { display: none !important; }
+  body.hud-hide-damage #floating-combat-text-layer { display: none !important; }
+
+  /* Minimal / Cinematic HUD mode (shortcut: U) */
+  body.hud-minimal #quest-log,
+  body.hud-minimal #active-quest-compass,
+  body.hud-minimal #minimap,
+  body.hud-minimal #controls-hint,
+  body.hud-minimal #day-night-hud,
+  body.hud-minimal #weapon-hud,
+  body.hud-minimal #speech-layer {
+    display: none !important;
+  }
+  body.hud-minimal #hud-settings-btn { left: 22px; opacity: 0.45; }
+  body.hud-minimal #hud-settings-btn:hover { opacity: 1; }
 </style>
 </head>
 <body>
@@ -944,6 +1024,7 @@
     <button class="mode-btn" id="quest-mode-btn">Quest Game<span>Play the adventure as designed, with quests and normal progression.</span></button>
     <button class="mode-btn" id="training-mode-btn">Training Grounds<span>Explore a separate practice island with guided movement, combat, market, farming, and shrine trials.</span></button>
     <button class="mode-btn" id="battle-mode-btn">Battle Mode<span>Choose an opponent, arena, weapon, and armor before the fight.</span></button>
+    <button class="mode-btn" id="lan-lobby-btn" style="border-color:rgba(255,215,131,0.65);">🌐 LAN Battle Lobby<span>Host or join PvP duels &amp; Co-op battles over localhost or Wi-Fi (npx serve .).</span></button>
   </div>
   <section id="battle-setup" aria-label="Battle setup">
     <h2>PREPARE FOR BATTLE</h2>
@@ -997,7 +1078,7 @@
       <div id="battle-dev-access"><input id="battle-dev-password" type="password" autocomplete="off" placeholder="Developer password"><button class="cheat-btn" type="button" id="battle-dev-unlock">Unlock</button></div>
       <div id="battle-dev-status" aria-live="polite">Developer mode is locked.</div>
     </div>
-    <div id="battle-setup-actions"><button class="inventory-btn" type="button" id="battle-back-btn">Back</button><button class="inventory-btn" type="button" id="battle-start-btn">Enter Battle Setup</button></div>
+    <div id="battle-setup-actions"><button class="inventory-btn" type="button" id="battle-back-btn">Back</button><button class="inventory-btn" type="button" id="battle-lan-btn" style="border-color:#ffd783;color:#ffd783;">🌐 Open LAN Lobby</button><button class="inventory-btn" type="button" id="battle-start-btn">Enter Battle Setup</button></div>
   </section>
   <div id="difficulty-options" style="display:none" aria-label="Choose quest difficulty">
     <button class="difficulty-btn" data-difficulty="easy">Easy<span>Fewer objectives, weaker enemies, and a tougher hero.</span></button>
@@ -1966,48 +2047,8 @@ class AudioSys {
         if (!this.musicStarted) this.startAmbientMusic();
     }
     startAmbientMusic() {
+        // Handled by the 128-bar SymphonicMusicEngine in enhancements.js to prevent harmonic clashes.
         this.musicStarted = true;
-        const now = this.ctx.currentTime;
-        const voices = [0, 1, 2, 3].map((index) => {
-            const oscillator = this.ctx.createOscillator();
-            const voiceGain = this.ctx.createGain();
-            oscillator.type = index === 1 ? 'triangle' : 'sine';
-            voiceGain.gain.value = [0.34, 0.2, 0.15, 0.08][index];
-            oscillator.connect(voiceGain);
-            voiceGain.connect(this.musicGain);
-            oscillator.start(now);
-            return oscillator;
-        });
-        const chords = [
-            [110, 164.81, 220, 329.63], [87.31, 130.81, 196, 261.63],
-            [98, 146.83, 196, 293.66], [73.42, 110, 164.81, 220]
-        ];
-        let chordIndex = 0;
-        const playChord = () => {
-            const time = this.ctx.currentTime;
-            voices.forEach((voice, index) => voice.frequency.setTargetAtTime(chords[chordIndex][index], time, 2.4));
-            chordIndex = (chordIndex + 1) % chords.length;
-        };
-        const melody = [329.63, 392, 440, 523.25, 440, 392, 329.63, 293.66, 261.63, 329.63, 392, 440];
-        let melodyIndex = 0;
-        const playMelodyNote = () => {
-            const start = this.ctx.currentTime;
-            const oscillator = this.ctx.createOscillator();
-            const envelope = this.ctx.createGain();
-            oscillator.type = 'sine';
-            oscillator.frequency.setValueAtTime(melody[melodyIndex], start);
-            oscillator.frequency.exponentialRampToValueAtTime(melody[melodyIndex] * 0.997, start + 0.6);
-            envelope.gain.setValueAtTime(0.0001, start);
-            envelope.gain.linearRampToValueAtTime(0.22, start + 0.06);
-            envelope.gain.exponentialRampToValueAtTime(0.0001, start + 1.15);
-            oscillator.connect(envelope); envelope.connect(this.musicGain);
-            oscillator.start(start); oscillator.stop(start + 1.2);
-            melodyIndex = (melodyIndex + 1) % melody.length;
-        };
-        playChord();
-        this.musicGain.gain.setTargetAtTime(0.16, now, 3.0);
-        this.musicTimer = window.setInterval(playChord, 9000);
-        this.melodyTimer = window.setInterval(playMelodyNote, 580);
     }
     chime() {
         this.ensure(); const t = this.ctx.currentTime;
@@ -8004,41 +8045,173 @@ function speechSupported() {
     return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 }
 
-function pickSpeechVoice() {
-    if (!speechSupported()) return null;
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices || !voices.length) return null;
-    const favourites = /google|natural|samantha|daniel|serena|karen|moira|microsoft/i;
-    for (const lang of [/en-GB/i, /en[-_]US/i, /^en/i]) {
-        const match = voices.find(v => lang.test(v.lang) && favourites.test(v.name)) || voices.find(v => lang.test(v.lang));
-        if (match) return match;
+// Per-character voice cast: distinct gender/register, pitch, rate, and cadence
+// so characters don't all sound like the same flat robotic TTS voice.
+const NPC_VOICE_CAST = {
+    mayor:            { gender: 'male',   slot: 0, pitch: 0.90, rate: 0.95, style: 'noble' },
+    blacksmith:       { gender: 'male',   slot: 1, pitch: 0.74, rate: 0.90, style: 'gruff' },
+    hermit:           { gender: 'male',   slot: 2, pitch: 0.81, rate: 0.86, style: 'elder' },
+    merchant:         { gender: 'female', slot: 0, pitch: 1.07, rate: 1.03, style: 'lively' },
+    timmy:            { gender: 'young',  slot: 0, pitch: 1.32, rate: 1.08, style: 'kid' },
+    park_pip:         { gender: 'young',  slot: 1, pitch: 1.26, rate: 1.06, style: 'kid' },
+    park_lio:         { gender: 'young',  slot: 2, pitch: 1.18, rate: 1.04, style: 'kid' },
+    hazel:            { gender: 'female', slot: 1, pitch: 1.28, rate: 1.10, style: 'chirpy' },
+    guard:            { gender: 'male',   slot: 3, pitch: 0.87, rate: 0.97, style: 'stern' },
+    scout:            { gender: 'male',   slot: 4, pitch: 0.94, rate: 1.04, style: 'brisk' },
+    kael:             { gender: 'male',   slot: 5, pitch: 0.84, rate: 0.99, style: 'stern' },
+    elara:            { gender: 'female', slot: 2, pitch: 0.86, rate: 0.89, style: 'mystic' },
+    ignis:            { gender: 'male',   slot: 6, pitch: 0.70, rate: 0.91, style: 'gruff' },
+    eira:             { gender: 'female', slot: 3, pitch: 0.92, rate: 0.91, style: 'regal' },
+    scholar:          { gender: 'female', slot: 4, pitch: 1.11, rate: 1.05, style: 'curious' },
+    miner:            { gender: 'male',   slot: 7, pitch: 0.96, rate: 1.07, style: 'hurried' },
+    chrono:           { gender: 'male',   slot: 8, pitch: 0.82, rate: 0.87, style: 'mystic' },
+    aris:             { gender: 'male',   slot: 9, pitch: 0.97, rate: 0.98, style: 'warm' },
+    enchanter:        { gender: 'female', slot: 5, pitch: 1.01, rate: 0.94, style: 'mystic' },
+    archivist_selene: { gender: 'female', slot: 6, pitch: 0.97, rate: 0.93, style: 'regal' },
+    training_guide:   { gender: 'male',   slot: 10, pitch: 0.99, rate: 1.01, style: 'warm' },
+    part2_verdant:    { gender: 'female', slot: 7, pitch: 1.05, rate: 0.95, style: 'warm' },
+    part2_tide:       { gender: 'male',   slot: 11, pitch: 0.89, rate: 0.95, style: 'weathered' },
+    part2_ember:      { gender: 'male',   slot: 12, pitch: 0.76, rate: 0.92, style: 'gruff' },
+    part3_astral:     { gender: 'female', slot: 8, pitch: 1.09, rate: 0.94, style: 'regal' },
+    part3_rift:       { gender: 'male',   slot: 13, pitch: 0.94, rate: 1.02, style: 'stern' },
+    part3_echo:       { gender: 'female', slot: 9, pitch: 0.91, rate: 0.89, style: 'mystic' }
+};
+
+let voicePools = { male: [], female: [], all: [] };
+let speechQueueToken = 0;
+
+function scoreVoiceQuality(v) {
+    const name = v.name || '';
+    // Penalize novelty / robotic legacy voices heavily
+    if (/espeak|zarvox|trinoids|bells|boing|bubbles|cellos|bad news|good news|albert|whisper|fred|ralph|kathy|junior|bahh|hysterical|organ|pipe|deranged|superstar|wobble|jester|compact/i.test(name)) {
+        return -100;
     }
-    return voices[0];
+    let score = 0;
+    if (/natural|neural|online|enhanced|premium|wavenet|studio/i.test(name)) score += 60;
+    if (/google/i.test(name)) score += 35;
+    if (/microsoft/i.test(name)) score += 25;
+    if (/samantha|daniel|serena|karen|moira|tessa|rishi|arthur|martha|oliver|kate|stephanie|aria|guy|jenny|ryan|sonia|libby|brian|emma|ava|andrew|christopher|steffan|michelle|eric|davis|jane|tony|nancy|jason|sara|amber|ana|ashley|brandon|cora|elizabeth|jacob|monica|roger/i.test(name)) score += 22;
+    if (/^en[-_](gb|us|au|ie|ca|nz|za|in)/i.test(v.lang || '')) score += 18;
+    else if (/^en/i.test(v.lang || '')) score += 10;
+    else score -= 40;
+    return score;
+}
+
+function classifyVoiceGender(v) {
+    const n = (v.name || '').toLowerCase();
+    if (/female|woman|samantha|serena|karen|moira|tessa|martha|kate|stephanie|aria|jenny|sonia|libby|emma|ava|michelle|jane|nancy|sara|amber|ana|ashley|cora|elizabeth|monica|victoria|fiona|veena|allison|susan|zira|hazel|heera|catherine|linda|siri.*female/i.test(n)) {
+        return 'female';
+    }
+    if (/male|man|daniel|rishi|arthur|oliver|guy|ryan|brian|andrew|christopher|steffan|eric|davis|tony|jason|brandon|jacob|roger|alex|tom|george|david|mark|james|richard|sean|ravi|thomas|lee|aaron|gordon|siri.*male/i.test(n)) {
+        return 'male';
+    }
+    return 'neutral';
+}
+
+function buildVoicePools() {
+    if (!speechSupported()) return;
+    const raw = window.speechSynthesis.getVoices() || [];
+    if (!raw.length) return;
+    const ranked = raw
+        .map(v => ({ v, score: scoreVoiceQuality(v), gender: classifyVoiceGender(v) }))
+        .filter(item => item.score > -50)
+        .sort((a, b) => b.score - a.score);
+    const english = ranked.filter(item => /^en/i.test(item.v.lang || ''));
+    const source = english.length ? english : ranked;
+    voicePools.all = source.map(x => x.v);
+    voicePools.male = source.filter(x => x.gender === 'male').map(x => x.v);
+    voicePools.female = source.filter(x => x.gender === 'female').map(x => x.v);
+    if (!voicePools.male.length) voicePools.male = voicePools.all;
+    if (!voicePools.female.length) voicePools.female = voicePools.all;
+    speechVoice = voicePools.all[0] || raw[0] || null;
+}
+
+function getNpcVoiceProfile(npc) {
+    const id = typeof npc === 'string' ? npc : (npc?.id || 'default');
+    if (NPC_VOICE_CAST[id]) return NPC_VOICE_CAST[id];
+    // Deterministic unique profile for any custom/unnamed NPC
+    let hash = 0;
+    for (let i = 0; i < id.length; i++) hash = ((hash << 5) - hash + id.charCodeAt(i)) | 0;
+    hash = Math.abs(hash);
+    const genders = ['male', 'female'];
+    return {
+        gender: genders[hash % 2],
+        slot: hash % 12,
+        pitch: 0.84 + (hash % 15) * 0.022,
+        rate: 0.90 + ((hash >> 3) % 10) * 0.02,
+        style: 'warm'
+    };
+}
+
+function pickVoiceForNpc(npc) {
+    if (!voicePools.all.length) buildVoicePools();
+    const profile = getNpcVoiceProfile(npc);
+    let pool = voicePools.all;
+    if (profile.gender === 'male' && voicePools.male.length) pool = voicePools.male;
+    else if ((profile.gender === 'female' || profile.gender === 'young') && voicePools.female.length) pool = voicePools.female;
+    if (!pool.length) return speechVoice;
+    // Spread characters across distinct voices in the pool
+    return pool[profile.slot % pool.length];
 }
 
 if (speechSupported()) {
-    speechVoice = pickSpeechVoice();
-    // Voices load asynchronously in most browsers, so re-resolve when they arrive.
-    window.speechSynthesis.onvoiceschanged = () => { speechVoice = pickSpeechVoice(); };
+    buildVoicePools();
+    window.speechSynthesis.onvoiceschanged = () => { buildVoicePools(); };
 }
 
 function stopSpeech() {
+    speechQueueToken++;
     if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
 }
 
-// Reads a dialogue line aloud. Voice playback is a nicety, so every failure
-// path is swallowed rather than allowed to break the dialogue flow.
-function speakLine(text) {
-    if (!speechEnabled || !text || !speechSupported()) return;
+// Speaks a line with natural clause phrasing, per-NPC voice casting, and micro-prosody
+// so NPCs feel distinct and human rather than monotone robotic TTS.
+function speakLine(text, npc = null) {
+    const mode = window.voiceMode || 'natural';
+    if (!speechEnabled || mode === 'off' || mode === 'rpg_synth' || !text || !speechSupported()) return;
     try {
-        window.speechSynthesis.cancel();
-        const clean = String(text).replace(/[“”‘’]/g, '').trim();
+        stopSpeech();
+        const token = speechQueueToken;
+        const clean = String(text).replace(/[“”‘’]/g, '').replace(/\s+/g, ' ').trim();
         if (!clean) return;
-        const utter = new SpeechSynthesisUtterance(clean.slice(0, 320));
-        if (!speechVoice) speechVoice = pickSpeechVoice();
-        if (speechVoice) utter.voice = speechVoice;
-        utter.rate = 0.98; utter.pitch = 1.0; utter.volume = 0.92;
-        window.speechSynthesis.speak(utter);
+
+        const profile = getNpcVoiceProfile(npc || dlgNpc);
+        const selectedVoice = pickVoiceForNpc(npc || dlgNpc);
+        const baseVol = typeof window.voiceVolume === 'number' ? window.voiceVolume : 0.88;
+
+        // Split into natural spoken phrases at sentence/clause boundaries
+        const clauses = clean.slice(0, 380).match(/[^.!?—;]+[.!?—;]?/g) || [clean];
+        const trimmedClauses = clauses.map(c => c.trim()).filter(Boolean);
+
+        let idx = 0;
+        const speakNext = () => {
+            if (token !== speechQueueToken || !speechEnabled || (window.voiceMode && window.voiceMode !== 'natural')) return;
+            if (idx >= trimmedClauses.length) return;
+            const phrase = trimmedClauses[idx++];
+            const isQuestion = phrase.endsWith('?');
+            const isExclaim = phrase.endsWith('!');
+            const utter = new SpeechSynthesisUtterance(phrase);
+            if (selectedVoice) utter.voice = selectedVoice;
+
+            // Subtle organic variation per clause keeps speech from sounding robotic
+            const jitterP = (Math.random() - 0.5) * 0.04;
+            const jitterR = (Math.random() - 0.5) * 0.03;
+            const pitchMod = (isQuestion ? 0.05 : isExclaim ? 0.03 : 0) + jitterP;
+            const rateMod = (isExclaim ? 0.04 : 0) + jitterR;
+
+            utter.pitch = Math.max(0.55, Math.min(1.65, profile.pitch + pitchMod));
+            utter.rate = Math.max(0.75, Math.min(1.28, profile.rate + rateMod));
+            utter.volume = Math.max(0, Math.min(1, baseVol));
+
+            utter.onend = () => {
+                if (token !== speechQueueToken) return;
+                const pauseMs = isQuestion || isExclaim ? 160 : 110;
+                setTimeout(speakNext, pauseMs);
+            };
+            utter.onerror = () => {};
+            window.speechSynthesis.speak(utter);
+        };
+        speakNext();
     } catch (e) { /* ignore */ }
 }
 
@@ -8237,7 +8410,7 @@ function openDialogue(npc) {
     showDlgNode('start');
 }
 
-function showDlgNode(nodeId) { dlgNode = dlgNpc.dialogue.nodes[nodeId]; dlgIndex = 0; document.getElementById('dialogue-text').innerText = dlgNode.text; speakLine(dlgNode.text); renderDlgOptions(); }
+function showDlgNode(nodeId) { dlgNode = dlgNpc.dialogue.nodes[nodeId]; dlgIndex = 0; document.getElementById('dialogue-text').innerText = dlgNode.text; speakLine(dlgNode.text, dlgNpc); renderDlgOptions(); }
 
 function renderDlgOptions() {
     const container = document.getElementById('dialogue-options'); container.innerHTML = '';
@@ -9690,7 +9863,8 @@ function enterAshenDimension() {
     });
 }
 
-function showMessage(txt, duration=3500) { const el = document.getElementById('message-area'); el.innerText = txt; el.style.opacity = 1; setTimeout(() => { el.style.opacity = 0; }, duration); }
+let messageHideTimer = null;
+function showMessage(txt, duration=3500) { const el = document.getElementById('message-area'); el.innerText = txt; el.style.opacity = 1; if (messageHideTimer) clearTimeout(messageHideTimer); messageHideTimer = setTimeout(() => { el.style.opacity = 0; messageHideTimer = null; }, duration); }
 function flashDamage() { const el = document.getElementById('damage-flash'); el.style.opacity = 0.6; setTimeout(() => { el.style.opacity = 0; }, 150); }
 function flashDimension(cb) { const el = document.getElementById('dimension-flash'); el.style.opacity = 1.0; setTimeout(() => { if (cb) cb(); el.style.opacity = 0.0; }, 1000); }
 
@@ -10512,7 +10686,12 @@ function configureBattleMode() {
     const playerY = location.y !== undefined
         ? floorY + player.height + (arena === 'sky' ? 0 : 0)
         : floorY + player.height;
-    player.x = location.x; player.y = playerY; player.z = location.z;
+    const lanSlot = window.lanMatchConfig ? (window.lanMatchConfig.spawnIndex || 0) : 0;
+    const spawnAngle = lanSlot * (Math.PI * 2 / Math.max(2, window.lanMatchConfig?.playerCount || 2));
+    const spawnOffset = window.lanMatchConfig ? 14 : 0;
+    player.x = location.x + Math.sin(spawnAngle) * spawnOffset;
+    player.z = location.z + Math.cos(spawnAngle) * spawnOffset;
+    player.y = location.y !== undefined ? floorY + player.height : (activeDimension === 'overworld' ? getFloorY(player.x, player.z, 0) : 0) + player.height;
     battleSpawnPoint = { dimension: activeDimension, scene: activeScene, x: player.x, y: player.y, z: player.z };
     player.vx = 0; player.vy = 0; player.vz = 0; player.onGround = true;
     player.flyMode = false; player.gliding = false; player.inVehicle = false; player.opMode = false;
@@ -10548,7 +10727,8 @@ function configureBattleMode() {
     if (devEnabled) player.opMode = false;
     switchWeapon(player.activeWeapon);
 
-    opponents.forEach((opponent, index) => {
+    const spawnOpponents = (window.lanMatchConfig && window.lanMatchConfig.pvpNoAi) ? [] : opponents;
+    spawnOpponents.forEach((opponent, index) => {
         const enemyX = location.x + (index - (opponents.length - 1) / 2) * 10;
         const enemyZ = location.z - 20;
         const enemyY = activeDimension === 'overworld' ? getFloorY(enemyX, enemyZ, floorY) : floorY;
@@ -10820,7 +11000,7 @@ controls.addEventListener('lock', () => {
 
 controls.addEventListener('unlock', () => {
     updateBunnySeekHUD(); updateTrainingHUD();
-    if (cheatConsoleActive || cheatPasswordActive || inventoryOpen || secretPasswordOpen || window.reviveModalActive || worldMapOpen || helpOpen || dlgActive || window.settingsModalActive) return;
+    if (cheatConsoleActive || cheatPasswordActive || inventoryOpen || secretPasswordOpen || window.reviveModalActive || worldMapOpen || helpOpen || dlgActive || window.settingsModalActive || window.lanLobbyOpen) return;
     startScreen.classList.remove('hidden');
     const pausedTitle = window.localizationManager ? window.localizationManager.t('paused_title') : "PAUSED";
     const pausedDesc = window.localizationManager ? window.localizationManager.t('paused_desc') : "Game paused. Click anywhere to resume your adventure.";
@@ -11578,7 +11758,7 @@ function animate() {
         }
         // Villagers call out a greeting or a bit of local gossip as you pass by.
         npc.chatterCooldown = (npc.chatterCooldown ?? 6 + Math.random() * 12) - dt;
-        if (speechEnabled && !dlgActive && npc.chatterCooldown <= 0 && chatterGlobalCooldown <= 0 && Math.hypot(npcDx, npcDz) < 22) {
+        if (speechEnabled && (window.ambientChatterEnabled !== false) && !dlgActive && npc.chatterCooldown <= 0 && chatterGlobalCooldown <= 0 && Math.hypot(npcDx, npcDz) < 22) {
             const line = pickChatterLine(npc);
             if (line) {
                 npc.chatterCooldown = 26 + Math.random() * 34;
@@ -12176,7 +12356,19 @@ Object.defineProperty(window, 'touchMode', { get: () => touchMode });
 Object.defineProperty(window, 'inventoryOpen', { get: () => inventoryOpen });
 Object.defineProperty(window, 'dlgActive', { get: () => dlgActive });
 Object.defineProperty(window, 'dlgNpc', { get: () => dlgNpc });
+window.speakLine = speakLine;
+window.stopSpeech = stopSpeech;
+window.setSpeechEnabled = setSpeechEnabled;
+window.getNpcVoiceProfile = getNpcVoiceProfile;
+window.selectGameMode = selectGameMode;
+window.selectedBattleOpponents = selectedBattleOpponents;
+window.selectedBattleWeapons = selectedBattleWeapons;
+window.selectedBattleArmor = selectedBattleArmor;
+window.beginTouchSession = beginTouchSession;
+window.getFloorY = getFloorY;
+window.updateWeaponHUD = updateWeaponHUD;
 </script>
 <script src="enhancements.js"></script>
+<script src="lan_multiplayer.js"></script>
 </body>
 </html>
