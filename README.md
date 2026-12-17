@@ -41,12 +41,6 @@ npx serve .
 
 Then open `http://localhost:8000` in your browser.
 
-## Deploying to GitHub Pages
-
-1. Push the contents of this folder to a GitHub repository.
-2. Go to **Settings → Pages**.
-3. Under **Build and deployment**, select **Deploy from a branch**, pick `main` and `/ (root)`, and click **Save**.
-4. Your game will be live at `https://<your-username>.github.io/<repo-name>/`.
 
 ## License
 
