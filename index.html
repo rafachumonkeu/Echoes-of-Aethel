@@ -1024,7 +1024,7 @@
     <button class="mode-btn" id="quest-mode-btn">Quest Game<span>Play the adventure as designed, with quests and normal progression.</span></button>
     <button class="mode-btn" id="training-mode-btn">Training Grounds<span>Explore a separate practice island with guided movement, combat, market, farming, and shrine trials.</span></button>
     <button class="mode-btn" id="battle-mode-btn">Battle Mode<span>Choose an opponent, arena, weapon, and armor before the fight.</span></button>
-    <button class="mode-btn" id="lan-lobby-btn" style="border-color:rgba(255,215,131,0.65);">🌐 LAN Battle Lobby<span>Host or join PvP duels &amp; Co-op battles over localhost or Wi-Fi (npx serve .).</span></button>
+    <button class="mode-btn" id="lan-lobby-btn" style="border-color:rgba(255,215,131,0.65);">🌐 LAN Multiplayer Lobby<span>Quest Game Together, Boss Battle Together, or PvP on Custom Maps.</span></button>
   </div>
   <section id="battle-setup" aria-label="Battle setup">
     <h2>PREPARE FOR BATTLE</h2>
@@ -10295,7 +10295,14 @@ function performPrimaryAction(button) {
 }
 
 window.addEventListener('mousedown', (e) => {
-    if (!controls.isLocked && !touchMode) return;
+    if (!controls.isLocked && !touchMode) {
+        const activePlay = gameStarted || !!window.lanBattleLobby?.inMatch;
+        const onUi = e.target && (e.target.closest('button') || e.target.closest('input') || e.target.closest('select') || e.target.closest('textarea') || e.target.closest('#lan-lobby-overlay') || e.target.closest('#game-settings-modal') || e.target.closest('#inventory-hud') || e.target.closest('#help-overlay') || e.target.closest('#world-map-overlay') || e.target.closest('#dialogue-overlay'));
+        if (activePlay && !onUi && !window.lanLobbyOpen && !window.settingsModalActive && !inventoryOpen && !helpOpen && !worldMapOpen && !dlgActive && !window.reviveModalActive) {
+            try { controls.lock(); } catch (err) {}
+        }
+        if (!window.lanBattleLobby?.inMatch) return;
+    }
     performPrimaryAction(e.button);
 });
 
@@ -10983,34 +10990,58 @@ document.getElementById('difficulty-back-btn').addEventListener('click', () => {
     document.getElementById('start-description').innerText = 'Choose how you want to explore the world. Progress autosaves in this browser.';
 });
 startBtn.addEventListener('click', () => {
-    // Touch devices cannot enter pointer lock, so they start the world directly.
     if (touchMode) { beginTouchSession(); return; }
-    controls.lock();
+    enterActiveGameLoop();
+    try { controls.lock(); } catch (e) {}
 });
 
-controls.addEventListener('lock', () => {
-    // Pointer lock is the first-person camera; snap to the player's eye point on every resume.
+function enterActiveGameLoop() {
     camera.position.set(player.x, player.y, player.z);
+    startScreen.style.display = 'none';
     startScreen.classList.add('hidden');
     if (!gameStarted) {
-        gameStarted = true; audio.ensure(); audio.chime(); updateQuestLogUI(); updateWeaponHUD(); updateInventoryHUD(); updateTrainingHUD();
-        player.invulnerable = clock.getElapsedTime() + 3.5; animate();
+        gameStarted = true;
+        try { audio.ensure(); audio.chime(); } catch (e) {}
+        updateQuestLogUI(); updateWeaponHUD(); updateInventoryHUD(); updateTrainingHUD();
+        player.invulnerable = clock.getElapsedTime() + 3.5;
+        animate();
+    } else if (activeScene && camera) {
+        renderer.render(activeScene, camera);
     }
+}
+
+controls.addEventListener('lock', () => {
+    enterActiveGameLoop();
 });
 
-controls.addEventListener('unlock', () => {
-    updateBunnySeekHUD(); updateTrainingHUD();
+
+function openPauseOverlay() {
     if (cheatConsoleActive || cheatPasswordActive || inventoryOpen || secretPasswordOpen || window.reviveModalActive || worldMapOpen || helpOpen || dlgActive || window.settingsModalActive || window.lanLobbyOpen) return;
+    startScreen.style.display = 'flex';
     startScreen.classList.remove('hidden');
     const pausedTitle = window.localizationManager ? window.localizationManager.t('paused_title') : "PAUSED";
     const pausedDesc = window.localizationManager ? window.localizationManager.t('paused_desc') : "Game paused. Click anywhere to resume your adventure.";
     const resumeText = window.localizationManager ? window.localizationManager.t('resume') : "RESUME";
-    document.querySelector('#start-screen h1').innerText = pausedTitle;
-    document.getElementById('start-description').innerText = pausedDesc;
-    document.getElementById('mode-options').style.display = 'none';
-    startBtn.style.display = 'inline-block';
-    startBtn.innerText = resumeText;
+    const h1 = document.querySelector('#start-screen h1');
+    const desc = document.getElementById('start-description');
+    const modeOpts = document.getElementById('mode-options');
+    if (h1) h1.innerText = pausedTitle;
+    if (desc) desc.innerText = pausedDesc;
+    if (modeOpts) modeOpts.style.display = 'none';
+    if (startBtn) {
+        startBtn.style.display = 'inline-block';
+        startBtn.innerText = resumeText;
+    }
     if (dlgActive) closeDialogue();
+}
+function showPauseMenuOverlay() {
+    if (window.lanBattleLobby?.inMatch) return;
+    openPauseOverlay();
+}
+
+controls.addEventListener('unlock', () => {
+    updateBunnySeekHUD(); updateTrainingHUD();
+    showPauseMenuOverlay();
 });
 
 startScreen.addEventListener('click', (e) => {
@@ -11269,7 +11300,11 @@ function updateAdaptiveResolution(dt) {
 
 function animate() {
     requestAnimationFrame(animate);
-    if (!controls.isLocked && !touchMode && !cheatConsoleActive && !inventoryOpen) return;
+    const activeLan = !!window.lanBattleLobby?.inMatch;
+    if (!gameStarted && !cheatConsoleActive && !inventoryOpen && !activeLan) return;
+    if (inventoryOpen) { if (activeScene && camera) renderer.render(activeScene, camera); return; }
+    if (helpOpen) { if (activeScene && camera) renderer.render(activeScene, camera); return; }
+    if (worldMapOpen) { if (activeScene && camera) renderer.render(activeScene, camera); return; }
     if (inventoryOpen) { renderer.render(activeScene, camera); return; }
     if (helpOpen) { renderer.render(activeScene, camera); return; }
     if (worldMapOpen) { renderer.render(activeScene, camera); return; }
@@ -12349,7 +12384,7 @@ window.toggleHelpGuide = toggleHelpGuide;
 window.flashDamage = flashDamage;
 window.applyDamageToEnemy = applyDamageToEnemy;
 window.getCurrentQuest = getCurrentQuest;
-Object.defineProperty(window, 'gameStarted', { get: () => gameStarted });
+Object.defineProperty(window, 'gameStarted', { get: () => gameStarted, set: (v) => { gameStarted = !!v; }, configurable: true });
 Object.defineProperty(window, 'gameMode', { get: () => gameMode });
 Object.defineProperty(window, 'nightBlend', { get: () => nightBlend });
 Object.defineProperty(window, 'touchMode', { get: () => touchMode });
@@ -12367,8 +12402,64 @@ window.selectedBattleArmor = selectedBattleArmor;
 window.beginTouchSession = beginTouchSession;
 window.getFloorY = getFloorY;
 window.updateWeaponHUD = updateWeaponHUD;
+
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && !e.repeat && (gameStarted || !!window.lanBattleLobby?.inMatch)) {
+        const isPaused = startScreen.style.display === 'flex' && !startScreen.classList.contains('hidden');
+        if (isPaused) {
+            enterActiveGameLoop();
+            try { controls.lock(); } catch (err) {}
+        } else {
+            openPauseOverlay();
+        }
+    }
+});
+
+window.__AETHEL_BRIDGE__ = {
+    getGameStarted: () => gameStarted,
+    setGameStarted: (v) => { gameStarted = !!v; },
+    getCurrentQuestIndex: () => currentQuestIndex,
+    setCurrentQuestIndex: (v) => { if (typeof v === 'number' && v >= 0) currentQuestIndex = v; },
+    refs: {
+        THREE, scene, camera, player, controls, audio, enemies, mainQuests,
+        getCurrentQuest, advanceQuest, updateQuestLogUI,
+        getActiveScene: () => activeScene,
+        getActiveDimension: () => activeDimension,
+        getTerrainHeight, getFloorY, takePlayerDamage, flashDamage, showMessage,
+        touchMode, getClock: () => clock,
+        setLanCustomPvpScene: (customScene) => {
+            if (customScene) {
+                activeScene = customScene;
+                activeDimension = 'lan_pvp';
+            } else {
+                activeScene = scene;
+                activeDimension = 'overworld';
+            }
+        }
+    }
+};
+requestAnimationFrame(animate);
 </script>
-<script src="enhancements.js"></script>
-<script src="lan_multiplayer.js"></script>
+<script>
+(function() {
+    const b = window.__AETHEL_BRIDGE__;
+    if (b) {
+        Object.assign(window, b.refs);
+        Object.defineProperty(window, 'gameStarted', {
+            get: b.getGameStarted,
+            set: b.setGameStarted,
+            configurable: true
+        });
+        Object.defineProperty(window, 'currentQuestIndex', {
+            get: b.getCurrentQuestIndex,
+            set: b.setCurrentQuestIndex,
+            configurable: true
+        });
+    }
+})();
+</script>
+<script src="./enhancements.js"></script>
+<script src="./lan_multiplayer.js"></script>
 </body>
 </html>
